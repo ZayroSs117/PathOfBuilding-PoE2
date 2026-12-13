@@ -17,6 +17,12 @@ local realmList = {
 	{ label = "PoE2", id = "PoE2", realmCode = "poe2", hostName = "https://www.pathofexile.com/", profileURL = "account/view-profile/" },
 }
 
+local characterRefreshIntervals = {
+	{ label = "Off", seconds = 0 },
+	{ label = "30 seconds", seconds = 30 },
+	{ label = "60 seconds", seconds = 60 },
+}
+
 ---@class ImportTab: ControlHost, Control
 local ImportTabClass = newClass("ImportTab", "ControlHost", "Control")
 
@@ -38,6 +44,7 @@ function ImportTabClass:ImportTab(build)
 	end)
 
 	self.controls.logoutApiButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.charImportStatusLabel, "TOPRIGHT" }, { 4, 0, 180, 16 }, "^7Logout from Path of Exile API", function()
+		self:StopCharacterRefresh()
 		main.lastToken = nil
 		main.api.authToken = nil
 		main.lastRefreshToken = nil
@@ -51,9 +58,12 @@ function ImportTabClass:ImportTab(build)
 	self.controls.logoutApiButton.shown = function()
 		return (self.charImportMode == "SELECTCHAR" or self.charImportMode == "GETACCOUNTNAME") and main.api.authToken ~= nil
 	end
+	self.controls.logoutApiButton.enabled = function()
+		return not self.characterRefreshPending
+	end
 
 	self.controls.characterImportAnchor = new("Control"):Control({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 6, 40, 200, 16 })
-	self.controls.sectionCharImport.height = function() return self.charImportMode == "AUTHENTICATION" and 60 or 200 end
+	self.controls.sectionCharImport.height = function() return self.charImportMode == "AUTHENTICATION" and 60 or 232 end
 
 	-- Stage: Authenticate
 	self.controls.authenticateButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 200, 16 }, "^7Authorize with Path of Exile", function()
@@ -116,18 +126,29 @@ function ImportTabClass:ImportTab(build)
 		end
 	end)
 	self.controls.charImportTree.enabled = function()
-		return self.charImportMode == "SELECTCHAR"
+		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending
 	end
 	self.controls.charImportTreeClearJewels = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportTree, "RIGHT" }, { 90, 0, 18 }, "Delete jewels:", nil, "Delete all existing jewels when importing.", true)
 	self.controls.charImportItems = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.charImportTree, "LEFT" }, { 0, 36, 110, 20 }, "Items and Skills", function()
 		self:DownloadItems()
 	end)
 	self.controls.charImportItems.enabled = function()
-		return self.charImportMode == "SELECTCHAR"
+		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending
 	end
 	self.controls.charImportItemsClearSkills = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 85, 0, 18 }, "Delete skills:", nil, "Delete all existing skills when importing.", true)
 	self.controls.charImportItemsClearItems = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 220, 0, 18 }, "Delete equipment:", nil, "Delete all equipped items when importing.", true)
 	self.controls.charImportItemsIgnoreWeaponSwap = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 380, 0, 18 }, "Ignore weapon swap:", nil, "Ignore items and skills in weapon swap.", false)
+
+	self.controls.charRefreshLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charImportItems, "BOTTOMLEFT" }, { 0, 14, 0, 18 }, "^7Auto Refresh")
+	self.controls.charRefreshInterval = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.charRefreshLabel, "RIGHT" }, { 10, 0, 105, 20 }, characterRefreshIntervals, function(_, value)
+		self:SetCharacterRefresh(value.seconds)
+	end, "Keeps the active tree, equipment and skills in sync while this build is open. Use Save As to keep a separate planning build.")
+	self.controls.charRefreshInterval.enabled = function()
+		return self.charImportMode == "SELECTCHAR" and self.controls.charSelect:GetSelValue() ~= nil
+	end
+	self.controls.charRefreshStatus = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charRefreshLabel, "BOTTOMLEFT" }, { 0, 6, 0, 18 }, function()
+		return self.characterRefreshStatus or "^7Updates the active tree, equipment and gems in this build."
+	end)
 
 	-- Build import/export
 	self.controls.sectionBuild = new("SectionControl"):SectionControl({ "TOPLEFT", self.controls.sectionCharImport, "BOTTOMLEFT", true }, { 0, 18, 650, 182 }, "Build Sharing")
@@ -530,6 +551,9 @@ function ImportTabClass:RefreshBuildPlannerSets()
 	self.controls.buildPlannerItemSet:SetSel(1)
 end
 function ImportTabClass:RefreshAuthStatus()
+	if self.characterRefresh or self.characterRefreshPending then
+		return
+	end
 	main.api:ValidateAuth(function(valid, updateSettings)
 			if valid then
 				if self.charImportMode == "AUTHENTICATION" then
@@ -673,17 +697,13 @@ function ImportTabClass:DownloadCharacterList()
 		self.lastRealm = realm.id
 		main.lastRealm = realm.id
 		local leagueList = { }
-		for i, char in ipairs(charList) do
-			-- validate if the class have internal class
-			if self.build.latestTree.internalAscendNameMap[char.class] ~= nil then
-				char.class = self.build.latestTree.internalAscendNameMap[char.class].ascendClass.name
-			end
+		for _, char in ipairs(charList) do
 			if not isValueInArray(leagueList, char.league) then
 				t_insert(leagueList, char.league)
 			end
 		end
 		table.sort(leagueList)
-		charSelectLeague = self.controls.charSelectLeague
+		local charSelectLeague = self.controls.charSelectLeague
 		wipeTable(self.controls.charSelectLeague.list)
 		for _, league in ipairs(leagueList) do
 			t_insert(self.controls.charSelectLeague.list, {
@@ -719,35 +739,30 @@ function ImportTabClass:DownloadCharacterList()
 	end)
 end
 
+local function characterListEntry(char, league, tree)
+	local className = char.class or "?"
+	local internalAscendancy = tree.internalAscendNameMap[className]
+	className = internalAscendancy and internalAscendancy.ascendClass.name or className
+	local ascendancy = tree.ascendNameMap[className]
+	local baseClass = ascendancy and ascendancy.class.name
+	local classColor = colorCodes[className:upper()] or (baseClass and colorCodes[baseClass:upper()]) or "^7"
+	local detail = s_format("%s%s ^x808080lvl %d", classColor, className, char.level or 0)
+	if not league then
+		detail = detail.." in "..(char.league or "?")
+	end
+	return {
+		label = char.name,
+		char = char,
+		searchFilter = char.name.." "..className,
+		detail = detail,
+	}
+end
+
 function ImportTabClass:BuildCharacterList(league)
 	wipeTable(self.controls.charSelect.list)
-	for i, char in ipairs(self.lastCharList) do
+	for _, char in ipairs(self.lastCharList) do
 		if not league or char.league == league then
-			charLvl = char.level or 0
-			charLeague = char.league or "?"
-			charName = char.name or "?"
-			charClass = char.class or "?"
-
-			classColor = colorCodes.DEFAULT
-			if charClass ~= "?" then
-				local tree = main:LoadTree(latestTreeVersion)
-				local ascendClass = tree and tree.ascendNameMap[charClass]
-				local baseClassName = ascendClass and ascendClass.class.name
-				classColor = colorCodes[charClass:upper()] or (baseClassName and colorCodes[baseClassName:upper()]) or "^7"
-			end
-
-			local detail
-			if league == nil then
-				detail = string.format("%s%s ^x808080lvl %d in %s", classColor, charClass, charLvl, charLeague)
-			else
-				detail = string.format("%s%s ^x808080lvl %d", classColor, charClass, charLvl)
-			end
-			t_insert(self.controls.charSelect.list, {
-				label = charName,
-				char = char,
-				searchFilter = charName.." "..charClass,
-				detail = detail
-			})
+			t_insert(self.controls.charSelect.list, characterListEntry(char, league, self.build.latestTree))
 		end
 	end
 	table.sort(self.controls.charSelect.list, function(a,b)
@@ -764,17 +779,33 @@ function ImportTabClass:BuildCharacterList(league)
 	end
 end
 
+local function decodeCharacter(body)
+	if type(body) == "string" then
+		local result = dkjson.decode(body)
+		if type(result) == "table" and type(result.character) == "table" then
+			return result.character
+		end
+	end
+end
+
 function ImportTabClass:DownloadCharacter(callback)
+	local charSelect = self.controls.charSelect
+	local selected = charSelect:GetSelValue()
+	if not selected or self.characterRefreshPending then
+		return
+	end
+	self:StopCharacterRefresh()
 	self.charImportMode = "IMPORTING"
 	self.charImportStatus = "Retrieving character data..."
 	local realm = realmList[self.controls.accountRealm.selIndex]
-	local charSelect = self.controls.charSelect
-	local charData = charSelect.list[charSelect.selIndex].char
-	main.api:DownloadCharacter(realm.realmCode, charData.name, function(body, errMsg, updateSettings)
-		self.charImportMode = "SELECTCHAR"
+	main.api:DownloadCharacter(realm.realmCode, selected.char.name, function(body, errMsg, updateSettings)
 		if updateSettings then
 			self:SaveApiSettings()
 		end
+		if self.build.importTab ~= self or main.mode ~= "BUILD" or main.newMode then
+			return
+		end
+		self.charImportMode = "SELECTCHAR"
 		if errMsg then
 			if errMsg == main.api.ERROR_NO_AUTH then
 				self.charImportMode = "AUTHENTICATION"
@@ -792,26 +823,163 @@ function ImportTabClass:DownloadCharacter(callback)
 			self.charImportStatus = colorCodes.NEGATIVE.."Failed to retrieve character data, try again."
 			return
 		end
-		self.lastCharacterHash = common.sha1(charData.name)
-		if not self.lastLeague then
-			self.lastLeague = charSelectLeague:GetSelValueByKey("league")
-		end
-		--local out = io.open("get-passive-skills.json", "w")
-		--out:write(json)
-		--out:close()
-		local fullCharData, _pos, errParsing = dkjson.decode(body)
-		--local out = io.open("get-passive-skills.json", "w")
-		--writeLuaTable(out, charPassiveData, 1)
-		--out:close()
-
-		if errParsing then
+		local charData = decodeCharacter(body)
+		if not charData then
 			self.charImportStatus = colorCodes.NEGATIVE.."Error processing character data, try again later."
 			return
 		end
-		fullCharData = fullCharData.character
-		charSelect.list[charSelect.selIndex].char = fullCharData
-		callback(fullCharData)
+		self.lastCharacterHash = common.sha1(selected.char.name)
+		self.lastLeague = charData.league or self.lastLeague
+		if charSelect:GetSelValue() == selected then
+			local league = self.controls.charSelectLeague:GetSelValue()
+			charSelect.list[charSelect.selIndex] = characterListEntry(charData, league and league.league, self.build.latestTree)
+		end
+		callback(charData)
 	end)
+end
+
+function ImportTabClass:SetCharacterRefresh(seconds)
+	self:StopCharacterRefresh()
+	local selected = self.controls.charSelect:GetSelValue()
+	if seconds == 0 or self.charImportMode ~= "SELECTCHAR" or not selected then
+		return
+	end
+	self.controls.charRefreshInterval:SelByValue(seconds, "seconds")
+	self.characterRefresh = {
+		seconds = seconds,
+		nextAt = GetTime(),
+		name = selected.char.name,
+		id = selected.char.id,
+		realm = realmList[self.controls.accountRealm.selIndex].realmCode,
+		spec = self.build.spec,
+		itemSet = self.build.itemsTab.activeItemSet,
+		skillSet = self.build.skillsTab.socketGroupList,
+	}
+	self.characterRefreshStatus = "Starting auto refresh for "..selected.char.name.."..."
+end
+
+function ImportTabClass:StopCharacterRefresh(status)
+	self.characterRefresh = nil
+	self.controls.charRefreshInterval.selIndex = 1
+	self.characterRefreshStatus = status
+end
+
+function ImportTabClass:CharacterRefreshMatches(refresh)
+	local selected = self.controls.charSelect:GetSelValue()
+	return self.charImportMode == "SELECTCHAR" and selected and selected.char.name == refresh.name and selected.char.id == refresh.id
+		and self.build.spec == refresh.spec and self.build.itemsTab.activeItemSet == refresh.itemSet
+		and self.build.skillsTab.socketGroupList == refresh.skillSet
+end
+
+function ImportTabClass:UpdateCharacterRefresh()
+	local refresh = self.characterRefresh
+	if not refresh or main.newMode then
+		return
+	end
+	if not self:CharacterRefreshMatches(refresh) then
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.")
+		return
+	end
+	local now = GetTime()
+	if self.characterRefreshPending or now < refresh.nextAt then
+		return
+	end
+
+	self.characterRefreshPending = true
+	refresh.nextAt = now + refresh.seconds * 1000
+	main.api:DownloadCharacter(refresh.realm, refresh.name, function(body, errMsg, updateSettings)
+		self.characterRefreshPending = false
+		if updateSettings then
+			self:SaveApiSettings()
+		end
+		if self.characterRefresh ~= refresh or main.newMode then
+			return
+		end
+		if not self:CharacterRefreshMatches(refresh) then
+			self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.")
+			return
+		end
+		self:ApplyCharacterRefresh(refresh, body, errMsg)
+	end, true)
+end
+
+function ImportTabClass:ApplyCharacterRefresh(refresh, body, errMsg)
+	if errMsg == main.api.ERROR_NO_AUTH or errMsg == "Response code: 401" then
+		if errMsg ~= main.api.ERROR_NO_AUTH then
+			main.api:ResetDetails()
+		end
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Sign in again to continue.")
+		self.charImportMode = "AUTHENTICATION"
+		self.charImportStatus = colorCodes.WARNING.."Not authenticated"
+		return
+	elseif errMsg == "Response code: 429" then
+		local wait = type(body) == "number" and m_max(0, body - os.time()) or 0
+		refresh.nextAt = m_max(refresh.nextAt, GetTime() + wait * 1000)
+		self.characterRefreshStatus = colorCodes.WARNING.."Waiting for the Path of Exile API rate limit."
+		return
+	elseif errMsg and errMsg:match("^Response code: 4%d%d$") then
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. The API rejected the request ("..errMsg..").")
+		return
+	elseif errMsg then
+		self.characterRefreshStatus = colorCodes.WARNING.."Character refresh failed. Retrying automatically."
+		return
+	end
+
+	local charData = decodeCharacter(body)
+	local passives = charData and charData.passives
+	if type(passives) ~= "table" or type(passives.hashes) ~= "table" or type(charData.level) ~= "number" then
+		self.characterRefreshStatus = colorCodes.WARNING.."Incomplete character data. Retrying automatically."
+		return
+	end
+	if charData.name ~= refresh.name or charData.id ~= refresh.id then
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue.")
+		return
+	end
+	local tree = self.build.latestTree
+	if not (tree.classNameMap[charData.class] or tree.ascendNameMap[charData.class] or tree.internalAscendNameMap[charData.class]) then
+		self:StopCharacterRefresh(colorCodes.WARNING.."This version of Path of Building does not recognise the character's class.")
+		return
+	end
+	for _, key in ipairs({ "equipment", "skills", "jewels" }) do
+		if charData[key] == nil then
+			charData[key] = { }
+		elseif type(charData[key]) ~= "table" then
+			self.characterRefreshStatus = colorCodes.WARNING.."Incomplete character data. Retrying automatically."
+			return
+		end
+	end
+	local snapshot = {
+		level = charData.level,
+		class = charData.class,
+		league = charData.league,
+		passives = passives,
+		equipment = charData.equipment,
+		skills = charData.skills,
+		jewels = charData.jewels,
+	}
+	if not (tableDeepEquals(snapshot, refresh.snapshot) and tableDeepEquals(refresh.snapshot, snapshot)) then
+		refresh.snapshot = copyTable(snapshot)
+		self:ImportPassiveTreeAndJewels(charData, true)
+		local _, unrecognisedGems = self:ImportItemsAndSkills(charData, true)
+		refresh.unrecognisedGemCount = #unrecognisedGems
+		self.lastCharacterHash = common.sha1(charData.name)
+		self.lastLeague = charData.league or self.lastLeague
+		for i, character in ipairs(self.lastCharList or { }) do
+			if character.id == charData.id then
+				self.lastCharList[i] = charData
+				break
+			end
+		end
+		local league = self.controls.charSelectLeague:GetSelValue()
+		local charSelect = self.controls.charSelect
+		charSelect.list[charSelect.selIndex] = characterListEntry(charData, league and league.league, tree)
+	end
+	local status = s_format("Level %d - checked at %s", charData.level, os.date("%H:%M:%S"))
+	if refresh.unrecognisedGemCount > 0 then
+		local count = refresh.unrecognisedGemCount
+		status = status..s_format(" (%d unrecognised gem%s)", count, count == 1 and "" or "s")
+	end
+	self.characterRefreshStatus = status
 end
 
 function ImportTabClass:DownloadPassiveTree()
@@ -924,28 +1092,39 @@ function ImportTabClass:ImportQuestRewardConfig(questStats)
 	end
 end
 
-function ImportTabClass:ImportPassiveTreeAndJewels(charData)
+function ImportTabClass:ImportPassiveTreeAndJewels(charData, autoRefresh)
 	local charPassiveData = charData.passives
 	self.charImportStatus = colorCodes.POSITIVE.."Passive tree and jewels successfully imported."
-	self.build.spec.jewel_data = copyTable(charPassiveData.jewel_data)
+	if autoRefresh and self.build.spec.treeVersion ~= latestTreeVersion then
+		-- Initialise the current tree before placing jewels into its sockets.
+		self.build.spec:Init(latestTreeVersion)
+		self.build.treeTab.showConvert = false
+		self.build:UpdateClassDropdowns(latestTreeVersion)
+		data.setJewelRadiiGlobally(latestTreeVersion)
+	end
+	self.build.spec.jewel_data = copyTable(charPassiveData.jewel_data or { })
 	--ConPrintTable(charPassiveData)
-	if self.controls.charImportTreeClearJewels.state then
+	if autoRefresh or self.controls.charImportTreeClearJewels.state then
 		for _, slot in pairs(self.build.itemsTab.slots) do
 			if slot.selItemId ~= 0 and slot.nodeId then
 				self.build.itemsTab.build.spec.ignoreAllocatingSubgraph = true -- ignore allocated cluster nodes on Import when Delete Jewel is true, clean slate
-				self.build.itemsTab:DeleteItem(self.build.itemsTab.items[slot.selItemId])
+				if autoRefresh then
+					slot:SetSelItemId(0)
+				else
+					self.build.itemsTab:DeleteItem(self.build.itemsTab.items[slot.selItemId])
+				end
 			end
 		end
 	end
-	for _, itemData in ipairs(charData.jewels) do
-		self:ImportItem(itemData)
+	for _, itemData in ipairs(charData.jewels or { }) do
+		self:ImportItem(itemData, nil, autoRefresh)
 	end
 	self.build.itemsTab:PopulateSlots()
 	self.build.itemsTab:AddUndoState()
 
 	local hashes = copyTable(charPassiveData.hashes, true)
 	local weaponSets = {}
-	for setName, nodesId in pairs(charPassiveData.specialisations) do
+	for setName, nodesId in pairs(charPassiveData.specialisations or { }) do
 		local weaponSet = tonumber(setName:match("^set(%d)"))
 		for _, nodeId in ipairs(nodesId) do
 			weaponSets[nodeId] = weaponSet
@@ -958,7 +1137,7 @@ function ImportTabClass:ImportPassiveTreeAndJewels(charData)
 	-- workaround to update the ui to last option
 	self.build.treeTab.controls.versionSelect.selIndex = #self.build.treeTab.treeVersions
 	-- attributes nodes
-	for skillId, nodeInfo in pairs(charPassiveData.skill_overrides) do
+	for skillId, nodeInfo in pairs(charPassiveData.skill_overrides or { }) do
 		local id = tonumber(skillId)
 		local changeAttributeIndex = self.build.spec:GetAttributeIndexForNodeId(id, nodeInfo.name)
 		
@@ -973,10 +1152,7 @@ function ImportTabClass:ImportPassiveTreeAndJewels(charData)
 	end
 
 	self.build.spec:AddUndoState()
-	self:ImportQuestRewardConfig(charPassiveData.quest_stats)
-	if not self.lastLeague then
-		self.lastLeague = charSelectLeague and charSelectLeague:GetSelValueByKey("league")
-	end
+	self:ImportQuestRewardConfig(charPassiveData.quest_stats or { })
 	self.build.characterLevel = charData.level
 	self.build.characterLevelAutoMode = false
 	self.build.configTab:UpdateLevel()
@@ -993,7 +1169,7 @@ function ImportTabClass:ImportPassiveTreeAndJewels(charData)
 	end
 	self.build.configTab.varControls["resistancePenalty"]:SetSel(resistancePenaltyIndex)
 	self.build.buildFlag = true
-	main:SetWindowTitleSubtext(string.format("%s (%s, %s, %s)", self.build.buildName, charData.name, charData.class, charData.league))
+	main:SetWindowTitleSubtext(s_format("%s (%s, %s, %s)", self.build.buildName, charData.name, charData.class, charData.league or "?"))
 end
 
 local SOCKET_GROUP_REIMPORT_KEY_SEPARATOR = "\31"
@@ -1093,12 +1269,15 @@ local function applySocketGroupReimportState(socketGroup, state)
 	end
 end
 
-function ImportTabClass:ImportItemsAndSkills(charData)
-	local charItemData = charData.equipment
-	if self.controls.charImportItemsClearItems.state then
+function ImportTabClass:ImportItemsAndSkills(charData, autoRefresh)
+	if autoRefresh or self.controls.charImportItemsClearItems.state then
 		for _, slot in pairs(self.build.itemsTab.slots) do
 			if slot.selItemId ~= 0 and not slot.nodeId then
-				self.build.itemsTab:DeleteItem(self.build.itemsTab.items[slot.selItemId])
+				if autoRefresh then
+					slot:SetSelItemId(0)
+				else
+					self.build.itemsTab:DeleteItem(self.build.itemsTab.items[slot.selItemId])
+				end
 			end
 		end
 		for _, slotName in ipairs(self.build.itemsTab.runeSlotOrder) do
@@ -1110,7 +1289,7 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 	local mainSkillEmpty = #self.build.skillsTab.socketGroupList == 0
 	local skillOrder
 	local preservedSocketGroupStateByKey
-	if self.controls.charImportItemsClearSkills.state then
+	if autoRefresh or self.controls.charImportItemsClearSkills.state then
 		skillOrder = { }
 		preservedSocketGroupStateByKey = { }
 		for _, socketGroup in ipairs(self.build.skillsTab.socketGroupList) do
@@ -1131,9 +1310,8 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 		self.build.skillsTab:SetDisplayGroup()
 	end
 	self.charImportStatus = colorCodes.POSITIVE.."Items and skills successfully imported."
-	--ConPrintTable(charItemData)
-	for _, itemData in ipairs(charItemData) do
-		self:ImportItem(itemData)
+	for _, itemData in ipairs(charData.equipment or { }) do
+		self:ImportItem(itemData, nil, autoRefresh)
 	end
 
 	local funcGetGemInstance = function(skillData)
@@ -1158,13 +1336,13 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 				or mainItem and mainItem.base.type == "Two Hand Mace" and mainItem.base.type or "One Hand Mace"
 			local offType = requiredWeaponType ~= "Two Hand Mace" and offItem and offItem.base.type or "Unarmed"
 			local maceSkills = self.build.data.characterMeleeSkills[mainType]
-			gemId = (maceSkills[offType] or maceSkills.Unarmed)[1].id
+			gemId = (maceSkills[offType] or maceSkills.Any)[1].id
 		elseif typeLine:match("Spear Stab") then
 			local mainItem = self.build.itemsTab.items[self.build.itemsTab.activeItemSet["Weapon 1"].selItemId]
 			local swapItem = self.build.itemsTab.items[self.build.itemsTab.activeItemSet["Weapon 1 Swap"].selItemId]
 			local slot = (not mainItem or mainItem.base.type ~= "Spear") and swapItem and swapItem.base.type == "Spear" and "Weapon 2 Swap" or "Weapon 2"
 			local offItem = self.build.itemsTab.items[self.build.itemsTab.activeItemSet[slot].selItemId]
-			local offType = offItem and offItem.base.tags.buckler and "Buckler" or "Unarmed"
+			local offType = offItem and offItem.base.tags.buckler and "Any" or "Unarmed"
 			gemId = self.build.data.characterMeleeSkills.Spear[offType][1].id
 		end
 
@@ -1172,11 +1350,12 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 			local gemInstance = { level = 20, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1,  gemId = gemId }
 			gemInstance.support = skillData.support
 			gemInstance.corrupted = skillData.corrupted
+			local properties = skillData.properties or { }
 
 			local spectreList = data.spectres
 			if typeLine:sub(1, 8) == "Spectre:" then
 				local spectreName = typeLine:sub(10) -- gets monster name after "Spectre: "
-				for _, property in pairs(skillData.properties) do
+				for _, property in pairs(properties) do
 					if property.name == "Reservation" and property.values and property.values[1] and property.values[1][1] then
 						-- Example: "42 [Spirit]"
 						local reservationValue = property.values[1][1]:match("(%d+)")
@@ -1198,7 +1377,7 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 			end
 			if typeLine:sub(1, 10) == "Companion:" then
 				local companionName = typeLine:sub(12)
-				for _, property in pairs(skillData.properties) do
+				for _, property in pairs(properties) do
 					if property.name == "Reservation" and property.values and property.values[1] and property.values[1][1] then
 						-- Example: "42.3% [Spirit]"
 						local companionReservation = property.values[1][1]:match("([%d%.]+)%%?")
@@ -1220,15 +1399,15 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 			end
 
 			gemInstance.nameSpec = self.build.data.gems[gemId].name
-			for _, property in pairs(skillData.properties) do
+			for index, property in ipairs(properties) do
 				if property.name == "Level" then
-					if skillData.properties[_ + 1] and skillData.properties[_ + 1].values[1][1]:match("(%d+) Level[s]? from Gem") then
-						gemInstance.level = tonumber(skillData.properties[_ + 1].values[1][1]:match("(%d+) Level[s]? from Gem"))
+					if properties[index + 1] and properties[index + 1].values[1][1]:match("(%d+) Level[s]? from Gem") then
+						gemInstance.level = tonumber(properties[index + 1].values[1][1]:match("(%d+) Level[s]? from Gem"))
 					else
 						gemInstance.level = tonumber(property.values[1][1]:match("%d+"))
 					end
-					if skillData.properties[_ + 2] and skillData.properties[_ + 2].values[1][1]:match("(-?%d+) Level[s]? from Corruption") then
-						gemInstance.corruptLevel = tonumber(skillData.properties[_ + 2].values[1][1]:match("(-?%d+) Level[s]? from Corruption"))
+					if properties[index + 2] and properties[index + 2].values[1][1]:match("(-?%d+) Level[s]? from Corruption") then
+						gemInstance.corruptLevel = tonumber(properties[index + 2].values[1][1]:match("(-?%d+) Level[s]? from Corruption"))
 					else
 						gemInstance.corruptLevel = 0
 					end
@@ -1242,7 +1421,7 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 		return nil
 	end
 	local unrecognisedGems = { }
-	for _, skillData in pairs(charData.skills) do
+	for _, skillData in ipairs(charData.skills or { }) do
 		local gemInstance = funcGetGemInstance(skillData)
 
 		if gemInstance then
@@ -1270,7 +1449,9 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 	end
 	if unrecognisedGems[1] then
 		self.charImportStatus = colorCodes.WARNING..s_format("Items and skills imported, but %d unrecognised gem%s skipped.", #unrecognisedGems, #unrecognisedGems == 1 and " was" or "s were")
-		main:OpenMessagePopup("Unrecognised Gems", "These gems are not recognised by this version of Path of Building and were not imported:\n"..t_concat(unrecognisedGems, "\n"))
+		if not autoRefresh then
+			main:OpenMessagePopup("Unrecognised Gems", "These gems are not recognised by this version of Path of Building and were not imported:\n"..t_concat(unrecognisedGems, "\n"))
+		end
 	end
 
 	if skillOrder then
@@ -1326,7 +1507,7 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 			self.build.mainSocketGroup = restoredMainSocketGroup
 		end
 	end
-	if mainSkillEmpty then
+	if mainSkillEmpty or (autoRefresh and not self.build.skillsTab.socketGroupList[self.build.mainSocketGroup]) then
 		self.build.mainSocketGroup = self:GuessMainSocketGroup()
 	end
 	self.build.calcsTab:BuildOutput(true)
@@ -1337,14 +1518,14 @@ function ImportTabClass:ImportItemsAndSkills(charData)
 	self.build.configTab:UpdateLevel()
 	self.build.controls.characterLevel:SetText(charData.level)
 	self.build.buildFlag = true
-	return charData -- For the wrapper
+	return charData, unrecognisedGems
 end
 
 local rarityMap = { [0] = "NORMAL", "MAGIC", "RARE", "UNIQUE", [9] = "RELIC", [10] = "RELIC", [11] = "NORMAL", [12] = "MAGIC", [13] = "RARE", [14] = "UNIQUE" }
 local slotMap = { ["Weapon"] = "Weapon 1", ["Offhand"] = "Weapon 2", ["Weapon2"] = "Weapon 1 Swap", ["Offhand2"] = "Weapon 2 Swap", ["Weapon3"] = "Weapon 1 Set 3", ["Offhand3"] = "Weapon 2 Set 3", ["Helm"] = "Helmet", ["BodyArmour"] = "Body Armour", ["Gloves"] = "Gloves", ["Boots"] = "Boots", ["Amulet"] = "Amulet", ["Ring"] = "Ring 1", ["Ring2"] = "Ring 2", ["Ring3"] = "Ring 3", ["Belt"] = "Belt", ["IncursionArmLeft"] = "Arm 2", ["IncursionArmRight"] = "Arm 1", ["IncursionLegLeft"] = "Leg 2", ["IncursionLegRight"] = "Leg 1", ["AssassinCoin1"] = "Prospero's Coin 1", ["AssassinCoin2"] = "Prospero's Coin 2", }
 local weaponSwapInventories = { ["Weapon2"] = true, ["Offhand2"] = true, ["Weapon3"] = true, ["Offhand3"] = true }
 
-function ImportTabClass:ImportItem(itemData, slotName)
+function ImportTabClass:ImportItem(itemData, slotName, autoRefresh)
 	if not slotName then
 		if itemData.inventoryId == "Chakra" then
 			slotName = self.build.itemsTab.runeSlotOrder[itemData.x + 1]
@@ -1364,7 +1545,7 @@ function ImportTabClass:ImportItem(itemData, slotName)
 			else
 				slotName = "Flask "..(itemData.x + 1)
 			end
-		elseif not (self.controls.charImportItemsIgnoreWeaponSwap.state and weaponSwapInventories[itemData.inventoryId]) then
+		elseif autoRefresh or not (self.controls.charImportItemsIgnoreWeaponSwap.state and weaponSwapInventories[itemData.inventoryId]) then
 			slotName = slotMap[itemData.inventoryId]
 		end
 	end
@@ -1468,7 +1649,7 @@ function ImportTabClass:ImportItem(itemData, slotName)
 
 	item.runes = { }
 	if itemData.socketedItems then
-		self:ImportSocketedItems(item, itemData.socketedItems, slotName, itemData.sockets)
+		self:ImportSocketedItems(item, itemData.socketedItems, slotName, itemData.sockets, autoRefresh)
 	end
 	if itemData.requirements and (not itemData.socketedItems or not itemData.socketedItems[1]) then
 		-- Requirements cannot be trusted if there are socketed gems, as they may override the item's natural requirements
@@ -1579,10 +1760,10 @@ function ImportTabClass:ImportItem(itemData, slotName)
 	--ConPrintf("%s", item.raw)
 	if item.base then
 		local repIndex, repItem
-		for index, item in pairs(self.build.itemsTab.items) do
-			if item.uniqueID == itemData.id then
+		for index, existingItem in pairs(self.build.itemsTab.items) do
+			if existingItem.uniqueID == itemData.id and (not autoRefresh or existingItem.raw == item.raw) then
 				repIndex = index
-				repItem = item
+				repItem = existingItem
 				break
 			end
 		end
@@ -1602,7 +1783,7 @@ function ImportTabClass:ImportItem(itemData, slotName)
 	end
 end
 
-function ImportTabClass:ImportSocketedItems(item, socketedItems, slotName, sockets)
+function ImportTabClass:ImportSocketedItems(item, socketedItems, slotName, sockets, autoRefresh)
 	-- Build socket group list
 	for _, socketedItem in ipairs(socketedItems) do
 		if isValueInTable({ "Diamond", "Emerald", "Ruby", "Sapphire" }, socketedItem.baseType) then
@@ -1614,7 +1795,7 @@ function ImportTabClass:ImportSocketedItems(item, socketedItems, slotName, socke
 					end
 				end
 			end
-			self:ImportItem(socketedItem, slotName .. " Jewel Socket "..jewelSocketIndex)
+			self:ImportItem(socketedItem, slotName .. " Jewel Socket "..jewelSocketIndex, autoRefresh)
 		else
 			t_insert(item.runes, socketedItem.baseType)
 		end

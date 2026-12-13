@@ -1120,6 +1120,9 @@ function buildMode:CanExit(mode)
 end
 
 function buildMode:Shutdown()
+	if self.importTab then
+		self.importTab:StopCharacterRefresh()
+	end
 	if launch.devMode and (not main.disableDevAutoSave) and self.targetVersion and not self.abortSave then
 		if self.dbFileName then
 			self:SaveDBFile()
@@ -1384,6 +1387,7 @@ function buildMode:OnFrame(inputEvents)
 		end
 	end
 	self:ProcessControlsInput(inputEvents, main.viewPort)
+	self.importTab:UpdateCharacterRefresh()
 
 	self.controls.classDrop:SelByValue(self.spec.curClassId, "classId")
 	self.controls.ascendDrop.list = self.controls.classDrop:GetSelValueByKey("ascendancies")

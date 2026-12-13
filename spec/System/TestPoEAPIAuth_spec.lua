@@ -99,6 +99,72 @@ describe("PoEAPI auth", function()
 		assert.are.equals(now, api.rateLimiter:NextRequestTime("character-list-request-limit-poe2", now))
 	end)
 
+	it("refreshes an expired token and encodes Unicode names for background character imports", function()
+		local urls = { }
+		launch.DownloadPage = function(_, url, callback, params)
+			table.insert(urls, url)
+			assert.are.equal(15, params.timeout)
+			if url == "https://www.pathofexile.com/oauth/token" then
+				callback({ body = '{"access_token":"new-token","refresh_token":"new-refresh-token","expires_in":3600}' })
+			else
+				assert.are.equal("Authorization: Bearer new-token", params.header)
+				callback({ body = '{"character":{}}', header = "HTTP/2 200\r\n" })
+			end
+		end
+		local api = new("PoEAPI"):PoEAPI("expired-token", "refresh-token", os.time() - 60)
+		local response, updated
+		api:DownloadCharacter("poe2", "剣士", function(body, errMsg, updateSettings)
+			assert.is_nil(errMsg)
+			response = body
+			updated = updateSettings
+		end, true)
+		assert.are.same({
+			"https://www.pathofexile.com/oauth/token",
+			"https://api.pathofexile.com/character/poe2/%E5%89%A3%E5%A3%AB",
+		}, urls)
+		assert.are.equal('{"character":{}}', response)
+		assert.is_true(updated)
+	end)
+
+	it("returns the API's retry time for a rate-limited character refresh", function()
+		launch.DownloadPage = function(_, _, callback)
+			callback({ body = "", header = "HTTP/2 429\r\nRetry-After: 75\r\n" }, "Response code: 429")
+		end
+		local api = new("PoEAPI"):PoEAPI("token", "refresh-token", os.time() + 3600)
+		local retryTime, requestError
+		local before = os.time()
+		api:DownloadCharacter("poe2", "TestCharacter", function(body, errMsg)
+			retryTime = body
+			requestError = errMsg
+		end, true)
+		assert.are.equal("Response code: 429", requestError)
+		assert.is_true(retryTime >= before + 75)
+		assert.is_true(retryTime <= os.time() + 75)
+	end)
+
+	it("tries a rejected character request at most once after renewing credentials", function()
+		local requests = 0
+		local renewals = 0
+		launch.DownloadPage = function(_, url, callback)
+			if url == "https://www.pathofexile.com/oauth/token" then
+				renewals = renewals + 1
+				assert.are.equal(1, renewals)
+				callback({ body = '{"access_token":"new-token","refresh_token":"new-refresh-token","expires_in":3600}' })
+			else
+				requests = requests + 1
+				callback({ body = "", header = "HTTP/2 401\r\n" }, "Response code: 401")
+			end
+		end
+		local api = new("PoEAPI"):PoEAPI("token", "refresh-token", os.time() + 3600)
+		local requestError
+		api:DownloadCharacter("poe2", "TestCharacter", function(_, errMsg)
+			requestError = errMsg
+		end, true)
+		assert.are.equal("Response code: 401", requestError)
+		assert.are.equal(2, requests)
+		assert.are.equal(1, renewals)
+	end)
+
 	it("configures the callback server clipboard fallback for 60 seconds", function()
 		local server = assert(io.open("LaunchServer.lua", "r"))
 		local source = server:read("*a")
