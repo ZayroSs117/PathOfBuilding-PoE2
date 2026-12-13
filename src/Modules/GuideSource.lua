@@ -36,9 +36,9 @@ local function skill(name, ...)
 	return { name = name, supports = { ... } }
 end
 
--- Public Skill Gems panels checked on 13 December 2026. A fallback for offline use.
+-- Public Skill Gems and Passive Tree panels checked on 13 December 2026.
 function source.builtin()
-	return {
+	local guide = {
 		title = "Cyclone / Charged Slash · Master at Arms",
 		author = "Ronarray",
 		updated = "2026-12-13",
@@ -53,7 +53,7 @@ function source.builtin()
 				skill("Sword Slash", "Concentrated Area", "Brutality I"),
 				skill("Parry"),
 				skill("Herald of Ash"),
-			}, "Améliore Charged Slash en priorité. Utilise Bloodied Blade pour préparer ta posture."),
+			}, "Améliore Charged Slash en priorité. La note de Ronarray privilégie Overwhelm, puis Devastation et Finality, dans un ordre différent de sa liste numérotée."),
 			variant("Lvl 23-46", {
 				skill("Charged Slash", "Lightning Attunement", "Elemental Armament II", "Rapid Attacks I"),
 				skill("Bloodied Blade", "Defensive Stance", "Rapid Attacks I", "Ancestral Advantage"),
@@ -108,6 +108,14 @@ function source.builtin()
 			}),
 		},
 	}
+	local trees = LoadModule("Modules/RonarrayPassives")
+	for _, entry in ipairs(guide.variants) do
+		local tree = trees[entry.name]
+		entry.passives = tree.passives
+		entry.passiveSteps = tree.passiveSteps
+		entry.alternatePriorities = tree.alternatePriorities
+	end
+	return guide
 end
 
 local function displayText(value, maxLength)
@@ -133,7 +141,42 @@ local function supportName(slug)
 	end))
 end
 
-local function readBrowserGuide(result, url)
+-- The public .build export uses string IDs. Resolve a complete variant against
+-- PoB's tree, never passing a partial or mixed-version path to the coach.
+local nodeIds, indexedTree
+local function attachTree(target, entry, exported)
+	if type(exported) ~= "table" or #exported == 0 or #exported > 256 or #exported ~= entry.mainPoints then return end
+	local tree = main.tree[latestTreeVersion]
+	if not tree then return end
+	if indexedTree ~= tree then
+		nodeIds, indexedTree = { }, tree
+		for id, node in pairs(tree.nodes) do
+			if node.stringId and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
+				nodeIds[node.stringId] = id
+			end
+		end
+	end
+	local passives, selected = { }, { }
+	for i, key in ipairs(exported) do
+		local id = nodeIds[key]
+		if not id or selected[id] then return end
+		passives[i], selected[id] = id, true
+	end
+	local function checkedPriorities(list)
+		if type(list) ~= "table" or #list == 0 or #list > #passives then return end
+		local seen = { }
+		for _, id in ipairs(list) do
+			if not selected[id] or seen[id] then return end
+			seen[id] = true
+		end
+		return list
+	end
+	target.passives = passives
+	target.passiveSteps = checkedPriorities(entry.passiveSteps)
+	target.alternatePriorities = checkedPriorities(entry.alternatePriorities)
+end
+
+function source.readBrowserGuide(result, url)
 	if result.url ~= url or type(result.variants) ~= "table" or #result.variants == 0 or #result.variants > 32 then return end
 	local guide = {
 		url = url,
@@ -148,6 +191,9 @@ local function readBrowserGuide(result, url)
 		local name = displayText(entry.name, 150)
 		if not name then return end
 		local target = variant(name, { })
+		if type(result.passives) == "table" then
+			attachTree(target, entry, result.passives[name])
+		end
 		for _, row in ipairs(entry.skills) do
 			if type(row) ~= "table" or type(row.supports) ~= "table" or #row.supports > 10 then return end
 			local skillName = displayText(row.name, 120)
@@ -261,7 +307,7 @@ function source.update()
 		local reason = result.error == "closed" and "Lecteur fermé." or "Guide inaccessible. Vérifie le site ou colle les gemmes."
 		return request.callback(nil, reason, result.error == "timeout" and 60 or 0)
 	end
-	local guide = type(result) == "table" and readBrowserGuide(result, request.url)
+	local guide = type(result) == "table" and source.readBrowserGuide(result, request.url)
 	if not guide then
 		source.stop()
 		return request.callback(nil, "Contenu du guide incomplet. Vérifie le site.", 0)

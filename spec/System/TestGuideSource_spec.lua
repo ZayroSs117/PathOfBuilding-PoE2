@@ -56,6 +56,62 @@ Expand Priority
 		assert.is_nil(source.parse("Collapse Skills\n1\n", source.defaultURL))
 	end)
 
+	it("keeps all six public trees connected to the Duelist start, separate from notable order", function()
+		newBuild()
+		local tree = build.latestTree
+		local guide = source.builtin()
+		local sizes = { 40, 73, 91, 101, 113, 110 }
+		local steps = { 9, 15, 20, 22, 26, 0 }
+		for i, stage in ipairs(guide.variants) do
+			assert.are.equal(sizes[i], #stage.passives)
+			assert.are.equal(steps[i], #(stage.passiveSteps or { }))
+			local selected = { }
+			for _, id in ipairs(stage.passives) do
+				assert.is_number(id)
+				assert.is_nil(selected[id])
+				assert.is_table(tree.nodes[id])
+				assert.is_nil(tree.nodes[id].ascendancyName)
+				selected[id] = true
+			end
+			for _, id in ipairs(stage.passiveSteps or { }) do
+				assert.is_true(selected[id])
+			end
+			local function visit(id)
+				selected[id] = nil
+				for _, linked in ipairs(tree.nodes[id].linkedId) do
+					if selected[linked] then visit(linked) end
+				end
+			end
+			visit(tree.classStartNodeNameMap.Duelist)
+			assert.are.same({ }, selected)
+		end
+		assert.are.same({ 25513, 48006, 51867 }, guide.variants[1].alternatePriorities)
+		assert.are.equal("Overwhelm", tree.nodes[guide.variants[2].passiveSteps[2]].name)
+		assert.are.equal("Ripping Blade", tree.nodes[guide.variants[2].passiveSteps[9]].name)
+	end)
+
+	it("resolves .build IDs, drops stale priorities, and keeps skills if a tree is unavailable", function()
+		newBuild()
+		local stage = { name = "Lvl 23-46", skills = { { name = "Charged Slash", supports = { } } },
+			mainPoints = 2, passiveSteps = { 25513 } }
+		local exports = { [stage.name] = { "projectiles18", "two_handed18" } }
+		local function readStage()
+			local result = { url = source.defaultURL, variants = { stage }, passives = exports }
+			return source.readBrowserGuide(result, source.defaultURL).variants[1]
+		end
+		assert.are.same({ 59915, 25513 }, readStage().passives)
+		assert.are.same({ 25513 }, readStage().passiveSteps)
+		stage.passiveSteps = { 25513, 48006 }
+		assert.is_nil(readStage().passiveSteps)
+		for _, invalid in ipairs({ { "projectiles18" }, { "projectiles18", "unknown" }, { "projectiles18", "projectiles18" } }) do
+			exports[stage.name] = invalid
+			assert.is_nil(readStage().passives)
+			assert.are.equal("Charged Slash", readStage().skills[1].name)
+		end
+		exports = nil
+		assert.are.equal("Charged Slash", readStage().skills[1].name)
+	end)
+
 	it("never launches a reader for an arbitrary URL", function()
 		local failure
 		source.fetch("https://example.org/poe-2/builds/abc", function(guide, err, retry)

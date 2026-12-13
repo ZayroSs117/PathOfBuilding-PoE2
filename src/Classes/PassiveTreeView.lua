@@ -19,6 +19,7 @@ local unseenPathHover = false
 local clickAllocModes = { LEFT = 1, RIGHT = 2, MIDDLE = 3 }
 
 local gemTooltip = LoadModule("Classes/GemTooltip")
+local guideTree = LoadModule("Classes/GuideTreeOverlay")
 local JEWEL_RADIUS_TINT_NEUTRAL = { 1, 1, 1, 0.7 }
 local JEWEL_RADIUS_TINT_PRIMARY_ONLY = { 1, 0, 0, 0.7 }
 local JEWEL_RADIUS_TINT_COMPARE_ONLY = { 0, 1, 0, 0.7 }
@@ -175,13 +176,15 @@ end
 ---@param build Build
 ---@param viewPort any
 ---@param inputEvents any
-function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
+---@param guide? table Only supplied for the main tree, never for comparisons or previews.
+---@param mouseBlocked? boolean
+function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlocked)
 	local spec = build.spec
 	---@type PassiveTree
 	local tree = spec.tree
 
 	local cursorX, cursorY = GetCursorPos()
-	local mOver = cursorX >= viewPort.x and cursorX < viewPort.x + viewPort.width and cursorY >= viewPort.y and cursorY < viewPort.y + viewPort.height
+	local mOver = not mouseBlocked and cursorX >= viewPort.x and cursorX < viewPort.x + viewPort.width and cursorY >= viewPort.y and cursorY < viewPort.y + viewPort.height
 
 	-- Process input events
 	local treeClick
@@ -1207,12 +1210,17 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents)
 			end
 
 		end
+		if guide and node.size and (guide.missing[nodeId] or guide.matched[nodeId])
+			and (not node.unlockConstraint or self:checkUnlockConstraints(build, node)) then
+			guideTree.drawNode(guide, nodeId, self.highlightRing, scrX, scrY, node.size * scale, node == hoverNode, self.zoomLevel)
+		end
 		if node == hoverNode and (not node.unlockConstraint or self:checkUnlockConstraints(build, node)) and (node.type ~= "Socket" or not IsKeyDown("SHIFT")) and not IsKeyDown("CTRL") and not main.popups[1] then
 			-- Draw tooltip
 			SetDrawLayer(nil, 100)
 			local size = m_floor(node.size * scale)
-			if self.tooltip:CheckForUpdate(node, self.showStatDifferences, self.tracePath, launch.devModeAlt, build.outputRevision, build.spec.allocMode) then
-				self:AddNodeTooltip(self.tooltip, node, build, incSmallPassiveSkillEffect)
+			local guideHint = guide and guideTree.hint(guide, nodeId)
+			if self.tooltip:CheckForUpdate(node, self.showStatDifferences, self.tracePath, launch.devModeAlt, build.outputRevision, build.spec.allocMode, guideHint) then
+				self:AddNodeTooltip(self.tooltip, node, build, incSmallPassiveSkillEffect, guideHint)
 			end
 			self.tooltip.center = true
 			local ttWidth, ttHeight = self.tooltip:GetDynamicSize(viewPort)
@@ -1526,8 +1534,9 @@ function PassiveTreeViewClass:Zoom(level, viewPort)
 end
 
 ---@param build Build
-function PassiveTreeViewClass:Focus(x, y, viewPort, build)
-	self.zoomLevel = 20
+---@param zoomLevel? number
+function PassiveTreeViewClass:Focus(x, y, viewPort, build, zoomLevel)
+	self.zoomLevel = zoomLevel or 20
 	self.zoom = 1.2 ^ self.zoomLevel
 
 	local tree = build.spec.tree
@@ -1695,7 +1704,8 @@ end
 ---@param node Node
 ---@param build Build
 ---@param incSmallPassiveSkillEffect number? Whether the function should stop after writing the mod info, before any allocation-specific info
-function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassiveSkillEffect)
+---@param guideHint? string
+function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassiveSkillEffect, guideHint)
 	local fontSizeBig = main.showFlavourText and 18 or 16
 	tooltip.center = true
 	tooltip.maxWidth = 800
@@ -1728,6 +1738,7 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 		elseif not addCompareJewelSection(socket, false) then
 			self:AddNodeName(tooltip, node, build)
 		end
+		if guideHint then tooltip:AddLine(17, guideHint, "VAR BOLD") end
 		tooltip:AddSeparator(14)
 		if socket ~= nil and socket:IsEnabled() then
 			tooltip:AddLine(14, colorCodes.TIP.."Tip: Right click this socket to go to the items page and choose the jewel for this socket.")
@@ -1750,6 +1761,7 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 
 	-- Node name
 	self:AddNodeName(tooltip, node, build)
+	if guideHint then tooltip:AddLine(17, guideHint, "VAR BOLD") end
 	tooltip.center = false
 	if launch.devModeAlt then
 		if node.power and node.power.offence then

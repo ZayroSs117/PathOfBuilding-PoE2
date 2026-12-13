@@ -20,6 +20,7 @@ local s_gsub = string.gsub
 local s_byte = string.byte
 local tradeHelpers = require("Classes.TradeHelpers")
 local dkjson = require "dkjson"
+local guideTree = LoadModule("Classes/GuideTreeOverlay")
 
 -- Helper function to find toast index by content pattern
 -- TODO: remove this when when we can control toast notifications better
@@ -50,6 +51,20 @@ function TreeTabClass:TreeTab(build)
 	self:SetCompareSpec(1)
 
 	self.anchorControls = new("Control"):Control(nil, { 0, 0, 0, 20 })
+
+	-- A floating toolbar keeps the tree's camera fixed when toggling the guide.
+	self.guideBar = new("Control"):Control(nil, { 0, 0, 0, 36 })
+	self.guideBar.shown = false
+	self.controls.guideToggle = new("ButtonControl"):ButtonControl({ "LEFT", self.guideBar, "LEFT" }, { 5, 0, 104, 26 }, "Voir le trajet", function()
+		build.guideTab:ToggleTreeOverlay()
+	end)
+	self.controls.guideToggle.fontSize = 16
+	self.controls.guideNext = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.guideToggle, "RIGHT" }, { 6, 0, 154, 26 }, "Centrer le prochain", function()
+		local overlay = build.guideTab:GetTreeOverlay()
+		if overlay then self:FocusGuideNode(overlay.nextId) end
+	end)
+	self.controls.guideNext.fontSize = 16
+	self.controls.guideNext.tooltipText = "Centrer la vue sur le prochain passif sans attribuer de point."
 
 	-- Tree list dropdown
 	self.controls.specSelect = new("DropDownControl"):DropDownControl({ "LEFT", self.anchorControls, "RIGHT" }, { 0, 0, 190, 20 }, nil, function(index, value)
@@ -350,6 +365,38 @@ function TreeTabClass:TreeTab(build)
 	return self
 end
 
+-- Use the same deferred camera movement as the Power Report. The tree
+-- viewport isn't known yet when arriving here from the guide tab.
+function TreeTabClass:FocusGuideNode(id)
+	local node = self.build.spec.nodes[id]
+	if self.isComparing or not node or not node.x or not node.y or not node.size
+		or node.variantRequirement and not self.build.spec:IsNodeVariantVisible(node)
+		or node.unlockConstraint and not self.viewer:checkUnlockConstraints(self.build, node) then
+		return false
+	end
+	self.guideFocus = node
+	return true
+end
+
+function TreeTabClass:UpdateGuideBar(viewPort)
+	local guide = self.build.guideTab
+	local bar = self.guideBar
+	bar.shown = not self.isComparing and guide and guide:HasTreeOverlay()
+	bar.overlay = bar.shown and guide:GetTreeOverlay() or nil
+	if not bar.shown then return end
+	bar.x, bar.y = viewPort.x + 8, viewPort.y + 8
+	local toggle, center = self.controls.guideToggle, self.controls.guideNext
+	toggle.locked = bar.overlay ~= nil
+	toggle.label = toggle.locked and "Masquer" or "Voir le trajet"
+	local compact = viewPort.width < 700
+	toggle.width = compact and toggle.locked and 80 or 104
+	center.width = compact and 80 or 154
+	center.label = compact and "Centrer" or "Centrer le prochain"
+	center.shown = bar.overlay and bar.overlay.nextId ~= nil and viewPort.width >= 200
+	bar.width = toggle.width + 10 + (center.shown and center.width + center.x or 0)
+	if bar.overlay then guideTree.layoutLegend(bar, viewPort.width - 16) end
+end
+
 function TreeTabClass:Draw(viewPort, inputEvents)
 	self.anchorControls.x = viewPort.x + 4
 	self.anchorControls.y = viewPort.y + viewPort.height - 24
@@ -439,13 +486,22 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 	self.controls.specSelect.y = -bottomDrawerHeight - linesHeight
 
 	local treeViewPort = { x = viewPort.x, y = viewPort.y, width = viewPort.width, height = viewPort.height - (self.showConvert and 64 + bottomDrawerHeight + linesHeight or 32 + bottomDrawerHeight + linesHeight)}
-	if self.jumpToNode then
+	self:UpdateGuideBar(treeViewPort)
+	local bar = self.guideBar
+	if self.guideFocus then
+		local node = self.guideFocus
+		if not self.isComparing and self.build.spec.nodes[node.id] == node then
+			local zoom = guideTree.focusZoom(bar.overlay, self.build.spec, node, treeViewPort)
+			self.viewer:Focus(node.x, node.y, treeViewPort, self.build, zoom)
+		end
+		self.guideFocus = nil
+	elseif self.jumpToNode then
 		self.viewer:Focus(self.jumpToX, self.jumpToY, treeViewPort, self.build)
 		self.jumpToNode = false
 	end
 	self.viewer.compareSpec = self.isComparing and self.specList[self.activeCompareSpec] or nil
 	self.build.calcsTab.pathPowerWanted = self.controls.powerReportList.shown
-	self.viewer:Draw(self.build, treeViewPort, inputEvents)
+	self.viewer:Draw(self.build, treeViewPort, inputEvents, bar.overlay, bar.shown and bar:IsMouseInBounds())
 
 	local newSpecList = self:GetSpecList()
 	self.controls.compareSelect.selIndex = self.activeCompareSpec
@@ -482,6 +538,7 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 	SetDrawColor(0.85, 0.85, 0.85)
 	DrawImage(nil, viewPort.x, viewPort.y + viewPort.height - (32 + bottomDrawerHeight + linesHeight), viewPort.width, 4)
 
+	if bar.overlay then guideTree.drawLegend(bar, self.viewer.highlightRing) end
 	self:DrawControls(viewPort)
 end
 

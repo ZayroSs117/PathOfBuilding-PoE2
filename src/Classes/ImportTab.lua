@@ -12,19 +12,38 @@ local m_max = math.max
 local dkjson = require "dkjson"
 
 local tradeHelpers = LoadModule("Classes/TradeHelpers")
+local menu = main.menu
 
 local realmList = {
 	{ label = "PoE2", id = "PoE2", realmCode = "poe2", hostName = "https://www.pathofexile.com/", profileURL = "account/view-profile/" },
 }
 
-local characterRefreshIntervals = {
-	{ label = "Off", seconds = 0 },
-	{ label = "30 seconds", seconds = 30 },
-	{ label = "60 seconds", seconds = 60 },
-}
-
 ---@class ImportTab: ControlHost, Control
 local ImportTabClass = newClass("ImportTab", "ControlHost", "Control")
+
+function ImportTabClass:UpdateMenuLanguage()
+	local controls = self.controls
+	menu.apply(controls, {
+		sectionCharImport = "Importer un personnage",
+		logoutApiButton = "Déconnexion", authenticateButton = "Connexion Path of Exile",
+		accountNameHeader = main.ui.muted.."Plateforme", accountNameGo = "Charger",
+		charSelectHeader = main.ui.muted.."Personnage", charSelectLeagueLabel = main.ui.muted.."Ligue",
+		charImportHeader = main.ui.muted.."Import manuel", charImportTree = "Arbre passif et joyaux",
+		charImportTreeClearJewels = "Retirer les joyaux", charImportItems = "Objets et gemmes",
+		charImportItemsClearSkills = "Retirer les gemmes", charImportItemsClearItems = "Retirer les objets",
+		charImportItemsIgnoreWeaponSwap = "Ignorer l'autre jeu",
+		charRefreshLabel = main.ui.accent.."Suivi automatique",
+	})
+	menu.apply(controls, {
+		charImportTreeClearJewels = "Supprimer tous les joyaux actuels avant l'import.",
+		charImportItemsClearSkills = "Supprimer les aptitudes actuelles avant l'import.",
+		charImportItemsClearItems = "Supprimer tous les objets équipés avant l'import.",
+		charImportItemsIgnoreWeaponSwap = "Ignorer les objets et aptitudes du jeu d'armes secondaire.",
+		charRefreshInterval = "Actualise l'arbre actif, l'équipement et les gemmes tant que le build reste ouvert. Utilise Enreg. sous pour garder une copie.",
+	}, "tooltipText")
+	menu.apply(controls.charRefreshInterval.list, { "Arrêt", "30 secondes", "60 secondes" })
+	controls.logoutApiButton.fontSize = main.menuLanguage == "fr" and 15 or 19
+end
 
 function ImportTabClass:ImportTab(build)
 	self:ControlHost()
@@ -41,7 +60,8 @@ function ImportTabClass:ImportTab(build)
 	self.controls.scrollBar = new("ScrollBarControl"):ScrollBarControl({ "TOPRIGHT", self, "TOPRIGHT" }, { -2, 0, 18, 0 }, 56, "VERTICAL", true)
 	self.controls.sectionCharImport = new("SectionControl"):SectionControl({ "TOPLEFT", self, "TOPLEFT" }, { 18, 24, 680, 300 }, "Character Import")
 	self.controls.charImportStatusLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 16, 23, 0, 16 }, function()
-		return type(self.charImportStatus) == "function" and self.charImportStatus() or self.charImportStatus
+		local status = type(self.charImportStatus) == "function" and self.charImportStatus() or self.charImportStatus
+		return menu.status(status)
 	end)
 
 	self.controls.logoutApiButton = new("ButtonControl"):ButtonControl({ "TOPRIGHT", self.controls.sectionCharImport, "TOPRIGHT" }, { -16, 19, 88, 23 }, "Sign out", function()
@@ -66,7 +86,7 @@ function ImportTabClass:ImportTab(build)
 	self.controls.characterImportAnchor = new("Control"):Control({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 16, 57, 200, 16 })
 	self.controls.sectionCharImport.height = function()
 		if self.charImportMode == "SELECTCHAR" or self.charImportMode == "IMPORTING" then
-			return 305
+			return 305 + self.controls.charImportItemsIgnoreWeaponSwap.y
 		end
 		return self.charImportMode == "GETACCOUNTNAME" and 126 or 100
 	end
@@ -124,7 +144,7 @@ function ImportTabClass:ImportTab(build)
 	self.controls.charImportHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelect, "BOTTOMLEFT" }, { 0, 102, 0, 16 }, main.ui.muted.."Manual import")
 	self.controls.charImportTree = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.charImportHeader, "BOTTOMLEFT" }, { 0, 8, 196, 25 }, "Passive Tree and Jewels", function()
 		if self.build.spec:CountAllocNodes() > 0 then
-			main:OpenConfirmPopup("Character Import", "Importing the passive tree will overwrite your current tree.", "Import", function()
+			main:OpenConfirmPopup(self.controls.sectionCharImport.label, menu.text("Importing the passive tree will overwrite your current tree.", "L'import de l'arbre passif remplacera ton arbre actuel."), menu.text("Import", "Importer"), function()
 				self:DownloadPassiveTree()
 			end)
 		else
@@ -152,15 +172,20 @@ function ImportTabClass:ImportTab(build)
 	self.controls.charImportItemsIgnoreWeaponSwap.labelRight = true
 
 	self.controls.charRefreshLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelect, "BOTTOMLEFT" }, { 0, 28, 0, 20 }, main.ui.accent.."Auto Refresh")
-	self.controls.charRefreshInterval = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.charRefreshLabel, "RIGHT" }, { 16, 0, 154, 24 }, characterRefreshIntervals, function(_, value)
+	self.controls.charRefreshInterval = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.charRefreshLabel, "RIGHT" }, { 16, 0, 154, 24 }, {
+		{ label = "Off", seconds = 0 },
+		{ label = "30 seconds", seconds = 30 },
+		{ label = "60 seconds", seconds = 60 },
+	}, function(_, value)
 		self:SetCharacterRefresh(value.seconds)
 	end, "Keeps the active tree, equipment and skills in sync while this build is open. Use Save As to keep a separate planning build.")
 	self.controls.charRefreshInterval.enabled = function()
 		return self.charImportMode == "SELECTCHAR" and self.controls.charSelect:GetSelValue() ~= nil
 	end
 	self.controls.charRefreshStatus = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charRefreshLabel, "BOTTOMLEFT" }, { 0, 10, 0, 16 }, function()
-		return self.characterRefreshStatus or main.ui.muted.."Updates the active tree, equipment and gems in this build."
+		return menu.status(self.characterRefreshStatus) or main.ui.muted..menu.text("Updates the active tree, equipment and gems in this build.", "Actualise l'arbre actif, l'équipement et les gemmes du build.")
 	end)
+	self:UpdateMenuLanguage()
 
 	-- Build import/export
 	self.controls.sectionBuild = new("SectionControl"):SectionControl({ "TOPLEFT", self.controls.sectionCharImport, "BOTTOMLEFT", true }, { 0, 30, 680, 200 }, "Build Sharing")
@@ -632,6 +657,28 @@ function ImportTabClass:Draw(viewPort, inputEvents)
 	self.y = viewPort.y
 	self.width = viewPort.width
 	self.height = viewPort.height
+
+	-- Leave the scrollbar accessible at high DPI. Keep checkbox hit areas
+	-- beside their labels and wrap long rows before they cross the edge.
+	local controls = self.controls
+	local formWidth = math.min(648, m_max(360, self.width - 74))
+	controls.sectionCharImport.width = formWidth + 32
+	controls.charSelectLeague.width = math.min(206, math.floor(formWidth * 0.35))
+	controls.charSelectLeagueLabel.x = formWidth - controls.charSelectLeague.width
+	controls.charSelect.width = controls.charSelectLeagueLabel.x - 16
+	local items = controls.charImportItemsClearItems
+	local swap = controls.charImportItemsIgnoreWeaponSwap
+	if formWidth < 504 then
+		items.x, items.y = 18, 30
+		swap.x, swap.y = 18, 60
+	else
+		items.x, items.y = main.menuLanguage == "fr" and 171 or 139, 0
+		if formWidth < 648 then
+			swap.x, swap.y = 18, 30
+		else
+			swap.x, swap.y = main.menuLanguage == "fr" and 313 or 296, 0
+		end
+	end
 
 	local scrollBar = self.controls.scrollBar
 	scrollBar.height = self.height

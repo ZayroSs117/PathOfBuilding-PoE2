@@ -50,6 +50,7 @@ end
 function assistant.ask(model, report, variant, history, question, callback)
 	local context = {
 		niveau = report.level, etape = variant.name,
+		passifs = report.passives,
 		soutiensManquants = report.missingSupports, conseil = report.nextStep,
 		gemmes = { }, equipees = { },
 	}

@@ -13,6 +13,7 @@ local m_max = math.max
 local m_floor = math.floor
 local m_abs = math.abs
 local s_format = string.format
+local menu = main.menu
 local function firstToUpper(str)
 	return (str:gsub("^%l", string.upper))
 end
@@ -29,6 +30,27 @@ local function InsertIfNew(t, val)
 		if v == val then return end
 	end
 	table.insert(t, val)
+end
+
+function buildMode:UpdateMenuLanguage()
+	local controls = self.controls
+	menu.apply(controls, {
+		back = "Retour", save = "Enreg.", saveAs = "Enreg. sous",
+		modeImport = "Importer / exporter", modeTree = "Arbre", modeSkills = "Gemmes",
+		modeItems = "Objets", modeCalcs = "Calculs", modeParty = "Groupe", modeCompare = "Comparer",
+	})
+	local french = main.menuLanguage == "fr"
+	controls.back.width, controls.saveAs.width = french and 54 or 60, french and 76 or 70
+	controls.saveAs.fontSize = french and 14 or 16
+	controls.modeCompare.fontSize = french and 15 or 16
+	controls.characterLevel.prompt = menu.text("Level", "Niv")
+	controls.save.tooltipText = menu.text("Save", "Enregistrer").."   Ctrl + S"
+	controls.saveAs.tooltipText = menu.text("Save As", "Enregistrer sous")
+	controls.back.tooltipText = menu.text("Close build", "Fermer le build").."   Ctrl + W"
+	controls.modeImport.tooltipText = menu.text("Import a build", "Importer un build").."   Ctrl + I"
+	for index, name in ipairs({ "modeTree", "modeSkills", "modeItems", "modeCalcs", "modeConfig", "modeNotes", "modeParty", "modeGuide" }) do
+		controls[name].tooltipText = controls[name].label.."   Ctrl + "..index
+	end
 end
 
 function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink)
@@ -147,7 +169,7 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 		local width, height = control:GetSize()
 		SetDrawColor(main.ui.text)
 		SetViewport(x, y + 2, self.strWidth + 94, 16)
-		DrawString(0, 0, "LEFT", 16, "VAR", main.ui.muted.."Current build  "..main.ui.text..self.buildName)
+		DrawString(0, 0, "LEFT", 16, "VAR", main.ui.muted..menu.text("Current build", "Build actif").."  "..main.ui.text..self.buildName)
 		SetViewport()
 		if control:IsMouseInBounds() then
 			SetDrawLayer(nil, 10)
@@ -174,15 +196,24 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 	local function getPointDisplayX() -- I had it hardcoded to -323 before switching to the control sizing
 		return - (23 + self.controls.pointDisplay:GetSize() + self.controls.levelScalingButton:GetSize() + self.controls.characterLevel:GetSize())
 	end
+	-- At high DPI the full, padded point counts can overlap Save As.
+	local function pointCaption(control)
+		if main.screenW < 1260 then
+			return control.compactStr or "", main.screenW < 1080 and 14 or 16
+		end
+		return control.str, 16
+	end
 	self.controls.pointDisplay = new("Control"):Control({ "LEFT", self.anchorTopBarRight, "RIGHT" }, { function() return getPointDisplayX() end, 0, 0, 20 })
 	self.controls.pointDisplay.width = function(control)
-		return DrawStringWidth(16, "FIXED", control.str) + 8
+		local caption, size = pointCaption(control)
+		return DrawStringWidth(size, "FIXED", caption) + 8
 	end
 	self.controls.pointDisplay.Draw = function(control)
 		local x, y = control:GetPos()
 		local width, height = control:GetSize()
 		main.ui.control(x, y, width, height, true, control:IsMouseInBounds())
-		DrawString(x + 4, y + 2, "LEFT", 16, "FIXED", control.str)
+		local caption, size = pointCaption(control)
+		DrawString(x + 4, y + (height - size) / 2, "LEFT", size, "FIXED", caption)
 		if control:IsMouseInBounds() then
 			SetDrawLayer(nil, 10)
 			miscTooltip:Clear()
@@ -191,9 +222,10 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 			SetDrawLayer(nil, 0)
 		end
 	end
-	self.controls.levelScalingButton = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.pointDisplay, "RIGHT" }, { 8, 0, 50, 20 }, self.characterLevelAutoMode and "Auto" or "Manual", function()
+	self.controls.levelScalingButton = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.pointDisplay, "RIGHT" }, { 8, 0, 50, 20 }, function()
+		return self.characterLevelAutoMode and "Auto" or menu.text("Manual", "Manuel")
+	end, function()
 		self.characterLevelAutoMode = not self.characterLevelAutoMode
-		self.controls.levelScalingButton.label = self.characterLevelAutoMode and "Auto" or "Manual"
 		self.configTab:BuildModList()
 		self.modFlag = true
 		self.buildFlag = true
@@ -204,7 +236,6 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 		self.modFlag = true
 		self.buildFlag = true
 		self.characterLevelAutoMode = false
-		self.controls.levelScalingButton.label = "Manual"
 	end)
 	self.controls.characterLevel:SetText(self.characterLevel)
 	self.controls.characterLevel.tooltipFunc = function(tooltip)
@@ -362,8 +393,20 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 	}) do
 		button.fontSize = 16
 	end
+	self:UpdateMenuLanguage()
 	-- Skills
 	self.controls.mainSkillLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.anchorSideBar, "TOPLEFT" }, { 2, 102, 300, 16 }, main.ui.muted.."Main skill")
+	-- CalcsTab rewrites this caption whenever the active weapon set changes.
+	self.controls.mainSkillLabel.Draw = function(control)
+		local x, y = control:GetPos()
+		local label = control.label
+		if main.menuLanguage == "fr" then
+			local set = label:match("^%^7Main Skill: (.+)")
+			if set == "Both" then set = "Les deux" elseif set == "All" then set = "Tous" end
+			label = main.ui.muted.."Aptitude principale"..(set and " / "..set or "")
+		end
+		DrawString(x, y, "LEFT", control.height, "VAR", label)
+	end
 	self.controls.mainSocketGroup = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.mainSkillLabel, "BOTTOMLEFT" }, { -2, 5, 300, 20 }, nil, function(index, value)
 		self.mainSocketGroup = index
 		self.modFlag = true
@@ -1110,6 +1153,7 @@ function buildMode:EstimatePlayerProgress()
 			AscUsed > ascMax and colorCodes.NEGATIVE or "^7",
 			AscUsed, ascMax
 		)
+		self.controls.pointDisplay.compactStr = self.controls.pointDisplay.str:gsub(" / ", "/"):gsub(" +", " ")
 		self.controls.pointDisplay.req = string.format(
 			"Required Level: %d\nEstimated Progress:\nAct: %s\nExtra Skillpoints: %d%s",
 			level, self.Act, extra, labSuggest
@@ -1492,6 +1536,7 @@ function buildMode:OnFrame(inputEvents)
 
 	local hovered = self.controls.statBox and self.controls.statBox.hoveredLine
 	self:SetDisplayStat(hovered, false)
+	self.controls.buildLoadouts.width = m_max(50, m_min(190, main.screenW - self.controls.buildLoadouts:GetPos() - 4))
 	self:DrawControls(main.viewPort)
 	if self.controls.breakdown.pinned and self.breakdownInputs and not self.selControl then
 		self:SelectControl(self.controls.breakdown)

@@ -49,6 +49,17 @@ local tempTable2 = { }
 
 main = new("ControlHost"):ControlHost()
 main.ui = LoadModule("Modules/Interface")
+local menu = LoadModule("Modules/MenuLanguage")
+main.menu = menu
+
+function main:SetMenuLanguage(language)
+	self.menuLanguage = language == "fr" and "fr" or "en"
+	local build = self.modes and self.modes.BUILD
+	if build and build.controls and build.controls.modeTree then
+		build:UpdateMenuLanguage()
+		if build.importTab then build.importTab:UpdateMenuLanguage() end
+	end
+end
 
 local scaleSteps = { 100, 110, 125, 150, 175, 200, 225, 250 }
 local autoScale = -1
@@ -148,6 +159,7 @@ function main:Init()
 	self.defaultItemAffixQuality = 0.5
 	self.defaultItemQuality = 20
 	self.showTitlebarName = true
+	self.menuLanguage = "en"
 	self.dpiScaleOverridePercent = autoScale
 	self.showWarnings = true
 	self.slotOnlyTooltips = true
@@ -265,7 +277,7 @@ function main:Init()
 	self.controls.options = new("ButtonControl"):ButtonControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 0, 0, 68, 20 }, "Options", function()
 		self:OpenOptionsPopup()
 	end)
-	self.controls.about = new("ButtonControl"):ButtonControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 72, 0, 68, 20 }, "About", function()
+	self.controls.about = new("ButtonControl"):ButtonControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 72, 0, 68, 20 }, menu.label("About", "À propos"), function()
 		self:OpenAboutPopup()
 	end)
 	self.controls.applyUpdate = new("ButtonControl"):ButtonControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 0, -24, 140, 20 }, "^x50E050Update Ready", function()
@@ -281,7 +293,7 @@ function main:Init()
 		return not launch.devMode and (not launch.updateAvailable or launch.updateAvailable == "none")
 	end
 	self.controls.checkUpdate.label = function()
-		return launch.updateCheckRunning and launch.updateProgress or "Check for Update"
+		return launch.updateCheckRunning and launch.updateProgress or menu.text("Check for Update", "Mises à jour")
 	end
 	self.controls.checkUpdate.enabled = function()
 		return not launch.updateCheckRunning
@@ -289,7 +301,7 @@ function main:Init()
 	self.controls.zoomOut = new("ButtonControl"):ButtonControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 152, 0, 26, 22 }, "-", function()
 		self:StepInterfaceScale(-1)
 	end)
-	self.controls.zoomOut.tooltipText = "Decrease interface size"
+	self.controls.zoomOut.tooltipText = menu.label("Decrease interface size", "Réduire la taille de l'interface")
 	self.controls.zoomOut.enabled = function() return effectiveScalePercent() > scaleSteps[1] end
 	self.controls.zoomReset = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.zoomOut, "RIGHT" }, { 4, 0, 88, 22 }, function()
 		local prefix = self.dpiScaleOverridePercent == autoScale and "Auto " or ""
@@ -297,11 +309,11 @@ function main:Init()
 	end, function()
 		self:SetInterfaceScale(autoScale)
 	end)
-	self.controls.zoomReset.tooltipText = "Fit the interface to this window"
+	self.controls.zoomReset.tooltipText = menu.label("Fit the interface to this window", "Adapter l'interface à cette fenêtre")
 	self.controls.zoomIn = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.zoomReset, "RIGHT" }, { 4, 0, 26, 22 }, "+", function()
 		self:StepInterfaceScale(1)
 	end)
-	self.controls.zoomIn.tooltipText = "Increase interface size"
+	self.controls.zoomIn.tooltipText = menu.label("Increase interface size", "Agrandir l'interface")
 	self.controls.zoomIn.enabled = function() return effectiveScalePercent() < scaleSteps[#scaleSteps] end
 	self.controls.versionLabel = new("LabelControl"):LabelControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 152, -28, 0, 16 }, "")
 	self.controls.versionLabel.label = function()
@@ -664,6 +676,7 @@ function main:LoadSettings(ignoreBuild)
 					end
 				end
 			elseif node.elem == "Misc" then
+				self:SetMenuLanguage(node.attrib.menuLanguage)
 				if node.attrib.buildSortMode then
 					self.buildSortMode = node.attrib.buildSortMode
 				end
@@ -868,6 +881,7 @@ function main:SaveSettings()
 	end
 	t_insert(setXML, sharedItemList)
 	t_insert(setXML, { elem = "Misc", attrib = {
+		menuLanguage = self.menuLanguage,
 		buildSortMode = self.buildSortMode,
 		connectionProtocol = tostring(launch.connectionProtocol),
 		proxyURL = launch.proxyURL,
@@ -984,11 +998,12 @@ function main:OpenOptionsPopup(savedState)
 		showAnimations = self.showAnimations,
 		showAllItemAffixes = self.showAllItemAffixes,
 		disableScrollControlInteraction = self.disableScrollControlInteraction,
+		menuLanguage = self.menuLanguage,
 		dpiScaleOverridePercent = self.dpiScaleOverridePercent
 	}
 
 	-- NOTE: Height needs to be adjusted if more menu options are added
-	local oneColumnHeightReq = 850 -- Min height required to not split menu into two columns
+	local oneColumnHeightReq = 876 -- Min height required to not split menu into two columns
 	local columnWidth = 600
 
 	local startingY = 20
@@ -1026,6 +1041,16 @@ function main:OpenOptionsPopup(savedState)
 
 	drawSectionHeader("app", "Application options")
 
+	controls.menuLanguage = new("DropDownControl"):DropDownControl({ "TOPLEFT", controls.sectionAnchor, "TOPLEFT" }, { currentX + defaultLabelPlacementX, currentY, 150, 20 }, {
+		{ label = "English", language = "en" },
+		{ label = menu.frenchName, language = "fr" },
+	}, function(_, value)
+		self:SetMenuLanguage(value.language)
+	end)
+	controls.menuLanguage:SelByValue(self.menuLanguage, "language")
+	controls.menuLanguageLabel = new("LabelControl"):LabelControl({ "RIGHT", controls.menuLanguage, "LEFT" }, { defaultLabelSpacingPx, 0, 0, 16 }, "^7Menu language / Langue")
+	controls.menuLanguage.tooltipText = menu.label("Changes build navigation and character import menus. Game names stay unchanged.", "Traduit les menus du build et l'import du personnage. Les noms du jeu restent inchangés.")
+	nextRow()
 	controls.connectionProtocol = new("DropDownControl"):DropDownControl({ "TOPLEFT", controls.sectionAnchor, "TOPLEFT" }, { currentX + defaultLabelPlacementX, currentY, 100, 18 }, {
 		{ label = "Auto", protocol = 0 },
 		{ label = "IPv4", protocol = 1 },
@@ -1065,7 +1090,7 @@ function main:OpenOptionsPopup(savedState)
 		self:ClosePopup()
 		self:OpenOptionsPopup(savedState)
 	end)
-	controls.dpiScaleOverrideLabel = new("LabelControl"):LabelControl({ "RIGHT", controls.dpiScaleOverride, "LEFT" }, { defaultLabelSpacingPx, 0, 0, 16 }, "^7Interface size")
+	controls.dpiScaleOverrideLabel = new("LabelControl"):LabelControl({ "RIGHT", controls.dpiScaleOverride, "LEFT" }, { defaultLabelSpacingPx, 0, 0, 16 }, menu.label("^7Interface size", "^7Taille de l'interface"))
 	controls.dpiScaleOverride.tooltipText = "Use the controls at the bottom left to adjust the interface size. Click the percentage to restore automatic sizing."
 	controls.dpiScaleOverride:SelByValue(self.dpiScaleOverridePercent, "percent")
 
@@ -1283,7 +1308,7 @@ function main:OpenOptionsPopup(savedState)
 	nextRow(1.5)
 
 	-- lock the Save/Cancel buttons to the bottom so they don't scroll away
-	controls.save = new("ButtonControl"):ButtonControl({ "BOTTOM", nil, "BOTTOM" }, { -45, -10, 80, 20 }, "Save", function()
+	controls.save = new("ButtonControl"):ButtonControl({ "BOTTOM", nil, "BOTTOM" }, { -45, -10, 80, 20 }, menu.label("Save", "Valider"), function()
 		launch.connectionProtocol = tonumber(self.connectionProtocol)
 		if controls.proxyURL.buf:match("%w") then
 			launch.proxyURL = controls.proxyType.list[controls.proxyType.selIndex].scheme .. "://" .. controls.proxyURL.buf
@@ -1308,7 +1333,7 @@ function main:OpenOptionsPopup(savedState)
 		main:ClosePopup()
 		main:SaveSettings()
 	end)
-	controls.cancel = new("ButtonControl"):ButtonControl({ "BOTTOM", nil, "BOTTOM" }, { 45, -10, 80, 20 }, "Cancel", function()
+	controls.cancel = new("ButtonControl"):ButtonControl({ "BOTTOM", nil, "BOTTOM" }, { 45, -10, 80, 20 }, menu.label("Cancel", "Annuler"), function()
 		self.nodePowerTheme = savedState.nodePowerTheme
 		self.colorPositive = savedState.colorPositive
 		updateColorCode("POSITIVE", self.colorPositive)
@@ -1337,6 +1362,7 @@ function main:OpenOptionsPopup(savedState)
 		self.showAnimations = savedState.showAnimations
 		self.showAllItemAffixes = savedState.showAllItemAffixes
 		self.disableScrollControlInteraction = savedState.disableScrollControlInteraction
+		self:SetMenuLanguage(savedState.menuLanguage)
 		self:SetInterfaceScale(savedState.dpiScaleOverridePercent)
 		main:ClosePopup()
 	end)

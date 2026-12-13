@@ -12,6 +12,7 @@ internal sealed class GuideReaderForm : Form
     private readonly WebView2 webView = new() { Dock = DockStyle.Fill };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 400 };
     private readonly List<JsonElement> variants = [];
+    private readonly PassiveExport export = new();
     private readonly string channel;
     private readonly string script;
     private string? requestedUrl;
@@ -64,7 +65,7 @@ internal sealed class GuideReaderForm : Form
             core.IsMuted = true;
             core.PermissionRequested += (_, ev) => ev.State = CoreWebView2PermissionState.Deny;
             core.NewWindowRequested += (_, ev) => ev.Handled = true;
-            core.DownloadStarting += (_, ev) => ev.Cancel = true;
+            core.DownloadStarting += export.OnDownload;
             core.NavigationStarting += (_, ev) => ev.Cancel = !IsGuide(ev.Uri);
             core.DOMContentLoaded += (_, _) => pageReady = true;
             timer.Start();
@@ -140,8 +141,11 @@ internal sealed class GuideReaderForm : Form
             variants.Add(result.GetProperty("variant"));
             previousSample = null;
             if (variants.Count < count) return;
+            var passives = await export.ReadAsync(webView.CoreWebView2, script, requestedUrl, result, variants);
+            if (IsDisposed) return;
             WriteResult(new {
                 url = requestedUrl,
+                passives,
                 title = result.TryGetProperty("title", out var title) ? title.GetString() : null,
                 author = result.TryGetProperty("author", out var author) ? author.GetString() : null,
                 updated = result.TryGetProperty("updated", out var updated) ? updated.GetString() : null,
@@ -183,6 +187,7 @@ internal sealed class GuideReaderForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         timer.Dispose();
+        export.Cancel();
         if (File.Exists(channel + ".stop"))
         {
             File.Delete(channel + ".stop");

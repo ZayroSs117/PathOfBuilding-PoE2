@@ -1,6 +1,7 @@
 describe("CompareTab calcs", function()
 	local originalGetCursorPos
-	local cursorX, cursorY
+	-- OnFrame draws the current tree before the first synthetic pointer move.
+	local cursorX, cursorY = -1, -1
 
 	before_each(function()
 		newBuild()
