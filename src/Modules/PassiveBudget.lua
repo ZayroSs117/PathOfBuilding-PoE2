@@ -1,5 +1,6 @@
 -- Character.passives contains allocations and optional quest_stats, but no
 -- unspent balance. A level or an estimated act doesn't prove a reward was used.
+local questPassives = LoadModule("Modules/QuestPassives")
 local budget = { }
 
 local function incomplete(reason)
@@ -64,6 +65,16 @@ function budget.calculate(build, snapshot)
 	local extra, converted = 0, 0
 	local entries, bonusesCounted = { }, { }
 	local unknown = { }
+	local rewards = { }
+	local function withRewards(report)
+		if #rewards > 0 then
+			table.sort(rewards)
+			report.rewards = rewards
+			report.rewardLabel = #rewards == 1 and "1 récompense de quête gratuite" or #rewards.." récompenses de quête gratuites"
+			report.explanation = report.explanation.." "..report.rewardLabel.." · "..table.concat(rewards, ", ").."."
+		end
+		return report
+	end
 	local function count(id, node, mode, override)
 		if not id or not node or not seen[mode] then return false end
 		if seen[mode][id] then return true end
@@ -105,7 +116,13 @@ function budget.calculate(build, snapshot)
 				local override = overrides[tostring(id)] or overrides[id]
 				if override and type(override) ~= "table" then return false end
 				if not id or id < 0 or id % 1 ~= 0 then return false end
-				if not nodes[id] then
+				local reward = mode == 0 and questPassives.lookup(tree, id)
+				if reward then
+					if not seen[0][id] then
+						table.insert(rewards, reward.name)
+						seen[0][id] = true
+					end
+				elseif not nodes[id] then
 					-- An unknown hash is not proof of a spent point. Still keep
 					-- it in the identity of a manually confirmed in-game balance.
 					unknown[id] = true
@@ -144,12 +161,12 @@ function budget.calculate(build, snapshot)
 			result.short = (n == 1 and "1 identifiant non reconnu" or n.." identifiants non reconnus").." · solde à confirmer"
 			result.explanation = "Import partiel. Les identifiants inconnus ne permettent pas de calculer le solde. Dans Mes points, saisis le nombre de points libres affiché en jeu."
 		end
-		return result
+		return withRewards(result)
 	end
 	if not level or level < 1 or level > 100 or level % 1 ~= 0 or not snapshot and build.characterLevelAutoMode then
 		local result = incomplete("Le niveau du personnage est inconnu ou estimé par PoB. Importe le personnage pour vérifier le solde.")
 		result.standardSpent = spent
-		return result
+		return withRewards(result)
 	end
 	local stats = passives and passives.quest_stats
 	local quests = passives and math.max(questPoints(type(stats) == "table" and stats or nil), weapon - converted) or 0
@@ -157,18 +174,21 @@ function budget.calculate(build, snapshot)
 	local free = total - spent
 	local short = spent == 1 and "1 pt investi" or spent .. " pts investis"
 	short = short .. (free > 0 and (" · au moins %d libre%s"):format(free, free == 1 and "" or "s") or " · solde à confirmer")
-	local explanation = ("%s niv. %d · Niveau +%d, bonus de l’arbre +%d, quêtes +%d au minimum. Dépense commune %d, ensemble d’armes le plus chargé %d. "):format(
-		snapshot and "Personnage" or "Arbre local", level, level - 1, extra, quests, counts[0], weapon)
-	explanation = explanation .. (snapshot and "L’API ne donne pas le solde exact. Certaines récompenses de quête peuvent manquer."
-		or "Les quêtes ne sont pas déduites d’un arbre simulé. Vérifie le solde en jeu.")
+	local explanation = ("%s niv. %d · %d points de niveau"):format(snapshot and "Personnage" or "Arbre local", level, level - 1)
+	if extra > 0 then explanation = explanation..", +"..extra.." via l’arbre" end
+	if quests > 0 then explanation = explanation..", au moins +"..quests.." via les quêtes" end
+	explanation = explanation..". Arbre commun · "..counts[0].." points investis."
+	if weapon > 0 then explanation = explanation.." Ensemble d’armes le plus chargé · "..weapon.."." end
+	explanation = explanation .. (snapshot and " Le jeu ne transmet pas toujours les points gagnés en quête. Vérifie le solde en jeu."
+		or " Les quêtes ne sont pas déduites d’un arbre simulé. Vérifie le solde en jeu.")
 	table.sort(entries)
-	return {
+	return withRewards({
 		level = level, standardSpent = spent, weaponSpent = weapon, bonusPoints = extra, questPointsMin = quests,
 		standardTotalMin = total, minAvailable = free, short = short, explanation = explanation,
 		-- No verified cap or exact balance is exposed by the Character API.
 		-- Leave maxAvailable and available nil even when the lower bound is zero.
 		signature = table.concat({ level, extra, quests, snapshot and snapshot.class or "", table.concat(entries, ",") }, "|"),
-	}
+	})
 end
 
 return budget

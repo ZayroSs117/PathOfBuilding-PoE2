@@ -85,14 +85,29 @@ function panel.openBalance(tab)
 	end
 	local identity = tab.pointIdentity
 	local controls = { }
-	local label = function(y, value)
-		return new("LabelControl"):LabelControl(nil, { 0, y, 0, 16 }, guideText.plain(value))
+	local label = function(y, value, x)
+		return new("LabelControl"):LabelControl(nil, { x or 0, y, 0, 16 }, guideText.plain(value))
 	end
 	controls.description = label(26, "Combien de points passifs libres vois-tu dans le jeu ?")
 	controls.value = new("EditControl"):EditControl(nil, { 0, 52, 104, 28 }, info.declared and tostring(info.declared) or "", nil, "%D", 3)
-	controls.details = label(96, "L'API ne fournit pas le solde. Saisie valable pour ce niveau et cet arbre.")
-	controls.error = label(123, "")
-	controls.confirm = new("ButtonControl"):ButtonControl(nil, { -149, 157, 132, 27 }, "Confirmer", function()
+	controls.details = label(96, "Le jeu seul indique le solde exact. La saisie vaut pour ce niveau et cet arbre.")
+	local extra = 0
+	if info.rewards then
+		local n = #info.rewards
+		local heading = info.rewardLabel
+		local spent = info.standardSpent
+		if spent then
+			heading = (spent == 1 and "1 point investi" or spent.." points investis").."    ·    "..heading
+		end
+		controls.rewards = label(128, gold..heading)
+		for i, name in ipairs(info.rewards) do
+			local x = i == n and n % 2 == 1 and 0 or i % 2 == 1 and -130 or 130
+			controls["reward"..i] = label(154 + math.floor((i - 1) / 2) * 22, ui.accent..name, x)
+		end
+		extra = 36 + math.ceil(n / 2) * 22
+	end
+	controls.error = label(123 + extra, "")
+	controls.confirm = new("ButtonControl"):ButtonControl(nil, { -149, 157 + extra, 132, 27 }, "Confirmer", function()
 		if not tab.report or tab.pointIdentity ~= identity or info.signature ~= tab.points.signature then
 			controls.error.label = coral.."Le personnage a change. Rouvre Mes points."
 			return
@@ -101,12 +116,12 @@ function panel.openBalance(tab)
 		if ok then main:ClosePopup() else controls.error.label = coral..guideText.plain(err) end
 	end)
 	controls.confirm.enabled = function() return controls.value.buf:match("^%d+$") ~= nil end
-	controls.reset = new("ButtonControl"):ButtonControl(nil, { 0, 157, 140, 27 }, "Recalculer", function()
+	controls.reset = new("ButtonControl"):ButtonControl(nil, { 0, 157 + extra, 140, 27 }, "Recalculer", function()
 		if tab.report then panel.setBalance(tab, nil) end
 		main:ClosePopup()
 	end)
-	controls.cancel = new("ButtonControl"):ButtonControl(nil, { 149, 157, 132, 27 }, "Annuler", function() main:ClosePopup() end)
-	main:OpenPopup(560, 204, "Points passifs disponibles", controls, "confirm", "value", "cancel")
+	controls.cancel = new("ButtonControl"):ButtonControl(nil, { 149, 157 + extra, 132, 27 }, "Annuler", function() main:ClosePopup() end)
+	main:OpenPopup(560, 204 + extra, "Points passifs disponibles", controls, "confirm", "value", "cancel")
 end
 
 function panel.answer(tab, question)

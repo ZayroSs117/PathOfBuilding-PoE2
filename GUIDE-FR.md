@@ -43,6 +43,12 @@ Dans **Options → Menu language / Langue**, choisis **Français** pour les menu
 4. Clique sur **Avec mon perso**. Les traits et anneaux turquoise signalent les passifs communs. Un chemin rouge mène à un passif encore à prendre. Les repères dorés donnent l'ordre suggéré. Le compteur « acquis » concerne toute l'étape. Les passifs que tu as investis ailleurs restent hors de ce compteur.
 5. Clique sur **Prochain point** pour zoomer sur le premier choix conseillé. **Vue globale** cadre l'étape entière. **Masquer** enlève les couleurs. Ces commandes ne modifient aucune allocation. En mode comparaison, cliquer sur un passif peut modifier ton build local. Seul le jeu dépense tes points en jeu.
 
+## Vérifier les points et les récompenses de quête
+
+Dans **Passifs**, ouvre **Mes points** au-dessus de la liste de gauche. Si un solde est déjà affiché, clique dessus. Les récompenses de quête gratuites apparaissent à part. Par exemple, avec 33 passifs investis et 4 récompenses, le jeu peut envoyer 37 entrées. Le compteur du guide indique combien des 33 passifs appartiennent à l’étape choisie.
+
+Pour l’arbre 1.0, le suivi reconnaît les 19 récompenses gratuites de la famille `QuestFlagRewardPassive` dans les [données du jeu publiées par ExileData](https://data.exiledata.dev/poe2/1.0.0.3.3/passive_skill_trees/Default.json). Il active les bonus fixes correspondants dans PoB quand ils sont disponibles, même si le jeu omet leur description. Chaque bonus compte une seule fois. Pour **Clan Relics**, le nom seul ne donne pas ton choix. Vérifie-le en jeu si le détail manque.
+
 ## Si tu as deux points à dépenser
 
 1. Ouvre **Guide & coach** avec **Ctrl + 8**, puis **Passifs**. Clique en haut à droite sur **Mes points** ou sur le solde affiché. Si tu vois deux points libres dans le jeu, entre **2** et clique sur **Confirmer**. **Recalculer** efface cette saisie. Elle est aussi invalidée quand le personnage, le niveau ou l'arbre change.

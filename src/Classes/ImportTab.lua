@@ -12,6 +12,7 @@ local m_max = math.max
 local dkjson = require "dkjson"
 
 local tradeHelpers = LoadModule("Classes/TradeHelpers")
+local questPassives = LoadModule("Modules/QuestPassives")
 local menu = main.menu
 
 local realmList = {
@@ -1286,8 +1287,9 @@ function ImportTabClass:DownloadItems()
 	end)
 end
 
-function ImportTabClass:ImportQuestRewardConfig(questStats)
+function ImportTabClass:ImportQuestRewardConfig(questStats, rewardFlags)
 	local configTab = self.build.configTab
+	rewardFlags = rewardFlags or { }
 
 	-- Reduce a stat line to a numberless key + value (e.g. "+30 to [Spirit|Spirit]" -> "+# to spirit", 30)
 	local function statKey(text)
@@ -1311,12 +1313,15 @@ function ImportTabClass:ImportQuestRewardConfig(questStats)
 
 	-- Stats shared by 3+ quests can't be split greedily (two +30 Spirit quests make 40/70 ambiguous),
 	-- so resolve those by exact total then zero their totals.
+	-- A single +30 grant can belong to either boss. Prefer explicit flags
+	-- over the historic assumption that the first boss was defeated first.
+	local spirit30 = rewardFlags.Ignagduk and not rewardFlags["King In The Mists"] and "Ignagduk" or "King In The Mists"
 	local disambiguation = {
 		["+# to spirit"] = {
-			[30] = { "King In The Mists" },
+			[30] = { spirit30 },
 			[40] = { "Lythara" },
 			[60] = { "King In The Mists", "Ignagduk" },
-			[70] = { "King In The Mists", "Lythara" },
+			[70] = { spirit30, "Lythara" },
 			[100] = { "King In The Mists", "Ignagduk", "Lythara" },
 		},
 	}
@@ -1355,7 +1360,9 @@ function ImportTabClass:ImportQuestRewardConfig(questStats)
 		if quest.useConfig == true then
 			local var = "quest" .. quest.Description .. quest.Area .. quest.Info
 			if quest.Stat then
-				local matches = resolved[quest.Info] or matchQuest(splitLine(quest.Stat))
+				-- Consume any matching totals first. Otherwise a flagged +10%
+				-- resistance could also enable a later +5% tattoo option.
+				local matches = resolved[quest.Info] or matchQuest(splitLine(quest.Stat)) or rewardFlags[quest.Info] == true
 				if configTab.input[var] ~= matches then
 					configTab.input[var] = matches
 					updated = true
@@ -1414,7 +1421,17 @@ function ImportTabClass:ImportPassiveTreeAndJewels(charData, autoRefresh)
 	self.build.itemsTab:PopulateSlots()
 	self.build.itemsTab:AddUndoState()
 
-	local hashes = copyTable(charPassiveData.hashes, true)
+	-- Leave the snapshot intact for the guide. Quest rewards are neither
+	-- allocations nor pending jewel nodes. Their stats are imported below.
+	local hashes, rewardFlags = { }, { }
+	for _, id in pairs(charPassiveData.hashes) do
+		local reward = questPassives.lookup(self.build.latestTree, id)
+		if not reward then
+			t_insert(hashes, id)
+		elseif reward.config then
+			rewardFlags[reward.config] = true
+		end
+	end
 	local weaponSets = {}
 	for setName, nodesId in pairs(charPassiveData.specialisations or { }) do
 		local weaponSet = tonumber(setName:match("^set(%d)"))
@@ -1444,7 +1461,7 @@ function ImportTabClass:ImportPassiveTreeAndJewels(charData, autoRefresh)
 	end
 
 	self.build.spec:AddUndoState()
-	self:ImportQuestRewardConfig(charPassiveData.quest_stats or { })
+	self:ImportQuestRewardConfig(charPassiveData.quest_stats or { }, rewardFlags)
 	self.build.characterLevel = charData.level
 	self.build.characterLevelAutoMode = false
 	self.build.configTab:UpdateLevel()

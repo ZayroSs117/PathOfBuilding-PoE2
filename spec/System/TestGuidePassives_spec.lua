@@ -88,6 +88,27 @@ describe("Guide passives in the PoB 2 tree", function()
 		assert.is_nil(tab:GetTreeOverlay())
 	end)
 
+	it("lists quest rewards separately without changing the guide route or reporting an incomplete import", function()
+		local first, second = tab.route.ids[1], tab.route.ids[2]
+		local snapshot = { class = "Duelist", level = 2, skills = { }, passives = { hashes = { first, 17386, 22820, 34570, 46213 } } }
+		tab:SetFrequency(0)
+		build.importTab.characterRefresh = { name = "Test", id = "test", snapshot = snapshot, seconds = 30 }
+		tab:Update()
+		assert.are.equal(0, tab.route.unknownImported)
+		assert.are.equal(1, tab.route.allocatedCount)
+		assert.are.equal(1, tab.route.count)
+		assert.are.equal(second, tab.route.nextId)
+		assert.are.equal(1, tab.points.standardSpent)
+		assert.are.equal(0, tab.points.minAvailable)
+		assert.matches("Clan Relics", tab.controls.balance.tooltipText)
+		panel.openBalance(tab)
+		local controls = main.popups[1].controls
+		main:ClosePopup()
+		assert.matches("Clan Relics", controls.reward2.label)
+		assert.matches("4 ", controls.rewards.label)
+		assert.is_true(panel.setBalance(tab, 0))
+	end)
+
 	it("allows an in-game balance on a partially recognised tree without inventing a total", function()
 		local snapshot = { class = "Duelist", level = 28, skills = { }, passives = { hashes = { tab.route.ids[1], 999999 } } }
 		tab:SetFrequency(0)

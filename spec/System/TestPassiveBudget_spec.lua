@@ -34,6 +34,37 @@ describe("Passive budget", function()
 		assert.is_nil(report.available)
 	end)
 
+	it("separates free quest flags from spent points and explicit quest point grants", function()
+		local hashes = { 244, 7251, 17386, 22820, 34570, 46213, 17386 }
+		local stats = { "+20 to maximum Life", "+30 to Spirit", "+2 Weapon Set Passive Skill Points" }
+		local report = budget.calculate(build, player(5, hashes, nil, stats))
+		assert.are.same({ "Candlemass' Essence", "Clan Relics", "Gembloom Skull", "Head of the Winter Wolf" }, report.rewards)
+		assert.are.equal(2, report.standardSpent)
+		assert.are.equal(2, report.questPointsMin)
+		assert.are.equal(4, report.minAvailable)
+		assert.is_nil(report.available)
+		assert.are.equal(budget.calculate(build, player(5, { 244, 7251 }, nil, stats)).signature, report.signature)
+	end)
+
+	it("only recognises the 1.0 common quest flags and never hides a real or unknown passive", function()
+		local flags = { 7753, 7855, 9654, 14354, 17386, 22820, 30762, 34570, 44745, 46213,
+			48343, 49123, 49308, 52660, 55625, 57906, 61559, 61963, 64768 }
+		local report = budget.calculate(build, player(1, flags))
+		assert.are.equal(19, #report.rewards)
+		assert.are.equal(0, report.standardSpent)
+		assert.are.equal(0, report.minAvailable)
+		local tree = { treeVersion = "1_0", nodes = { [17386] = { type = "Normal" } } }
+		local fake = { latestTree = tree }
+		assert.are.equal(1, budget.calculate(fake, player(3, { 17386 })).standardSpent)
+		assert.is_nil(budget.calculate(fake, player(3, { 17386 }, { set2 = { 22820 } })).standardSpent)
+		local partial = budget.calculate(fake, player(3, { 17386, 22820, 999999 }))
+		assert.are.same({ "Clan Relics" }, partial.rewards)
+		assert.is_nil(partial.minAvailable)
+		assert.matches("1 identifiant", partial.short)
+		tree.treeVersion = "other"
+		assert.is_nil(budget.calculate(fake, player(3, { 22820 })).standardSpent)
+	end)
+
 	it("charges a single pool for the most expensive of three sets, ignoring free masteries and duplicate hashes", function()
 		local tree = { nodes = { } }
 		for i = 1, 8 do tree.nodes[i] = { type = "Normal" } end

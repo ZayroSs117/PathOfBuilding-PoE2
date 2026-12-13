@@ -110,6 +110,33 @@ describe("ImportTab", function()
 		assert.True(importedSpec.nodes[templarStartPassive.id].connectedToStart)
 	end)
 
+	it("keeps quest flags in the API snapshot and out of pending jewel allocations", function()
+		local hashes = { 17386, 22820, 34570, 46213, 999999 }
+		local char = {
+			class = "Duelist", level = 10, league = "Test", name = "Test",
+			passives = { hashes = hashes, quest_stats = { "12 [BrokenFace|Broken Boss Faces]" } },
+		}
+		local spec = build.spec
+		local import = spec.ImportFromNodeList
+		local received
+		spec.ImportFromNodeList = function(self, class, base, asc, secondary, nodes, ...)
+			received = copyTable(nodes)
+			return import(self, class, base, asc, secondary, nodes, ...)
+		end
+		build.importTab:ImportPassiveTreeAndJewels(char, true)
+		spec.ImportFromNodeList = import
+		assert.are.same({ 999999 }, received)
+		assert.are.same({ 17386, 22820, 34570, 46213, 999999 }, char.passives.hashes)
+		assert.is_true(build.configTab.input["questAct 1Ogham ManorCandlemass"])
+		assert.is_true(build.configTab.input["questAct 1ClearfellBeira"])
+		assert.is_true(build.configTab.input["questAct 1FreythornKing In The Mists"])
+		assert.are.equal("None", build.configTab.input["questAct 2Valley of the TitansMedallion"])
+		assert.are.equal(12, build.configTab.placeholder.configBossFaceBroken)
+		char.passives.hashes = { }
+		build.importTab:ImportPassiveTreeAndJewels(char, true)
+		assert.is_false(build.configTab.input["questAct 1Ogham ManorCandlemass"])
+	end)
+
 	it("imports the Runic Ward item property and same-named bases", function()
 		build.importTab:ImportItem({
 			id = "runic-ward-test",
@@ -201,6 +228,18 @@ describe("ImportTab quest reward import", function()
 		build.importTab:ImportQuestRewardConfig(questStats)
 		return build.configTab.input
 	end
+
+	it("keeps overlapping totals and quest flags from granting a second reward", function()
+		build.importTab:ImportQuestRewardConfig({ "+30 to Spirit", "+10% to Cold Resistance" }, {
+			Beira = true, Ignagduk = true,
+		})
+		local input = build.configTab.input
+		assert.is_true(input[(findQuest("Beira"))])
+		assert.are.equal("None", input[(findQuest("Tasalio's Test"))])
+		assert.is_true(input[(findQuest("Ignagduk"))])
+		assert.is_false(input[(findQuest("King In The Mists"))])
+		assert.is_false(input[(findQuest("Lythara"))])
+	end)
 
 	it("decomposes 0.5 rolled-up totals across the contributing quests", function()
 		local input = importStats({

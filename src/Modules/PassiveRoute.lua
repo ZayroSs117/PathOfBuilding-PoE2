@@ -1,5 +1,6 @@
 -- Build a read-only route through the guide's regular passive tree. Never ask
 -- PassiveSpec to allocate a node, even temporarily: the open build is live.
+local questPassives = LoadModule("Modules/QuestPassives")
 local route = { }
 
 local function regular(node)
@@ -69,7 +70,9 @@ local function allocations(spec, snapshot, plan)
 				-- Some class-specific nodes have a separate effect ID. Prefer
 				-- the tree hash and resolve only the active class's aliases.
 				local node = spec.nodes[id] or spec.switchableNodes and spec.switchableNodes[id]
-				record(node and node.id or id, node, set)
+				if set or not questPassives.lookup(spec, id) then
+					record(node and node.id or id, node, set)
+				end
 			end
 			return true
 		end
@@ -201,7 +204,7 @@ function route.calculate(build, guide, variant, snapshot, useNotes)
 	for _, id in ipairs(variant.passives or { }) do
 		local node = spec.nodes[id]
 		if not node then
-			plan.skipped = plan.skipped + 1
+			if not questPassives.lookup(spec, id) then plan.skipped = plan.skipped + 1 end
 		elseif regular(node) and not targets[id] then
 			targets[id] = true
 			plan.total = plan.total + 1
