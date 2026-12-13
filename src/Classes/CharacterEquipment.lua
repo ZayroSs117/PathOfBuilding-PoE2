@@ -54,50 +54,112 @@ end
 
 -- Cache only public PNG artwork. Never attach account headers or use a
 -- character/item identifier as a filename. Limit concurrent CDN requests.
-local icons, retryAfter, downloads = { }, { }, 0
+local icons, cache, downloads = { }, { }, 0
+local maxBytes = 2097152
 local function loadImage(path)
 	local image = NewImageHandle()
 	image:Load(path, "CLAMP", "MIPMAP")
 	return image
 end
 
-local function artwork(url)
-	if type(url) ~= "string" or #url > 4096 or url:find("[%s\\]") or url:find("..", 1, true) then return end
-	if not (url:match("^https://web%.poecdn%.com/gen/image/") or url:match("^https://web%.poecdn%.com/image/")) then return end
-	if retryAfter[url] and os.time() >= retryAfter[url] then icons[url], retryAfter[url] = nil, nil end
-	if icons[url] ~= nil then return icons[url] end
-	if downloads >= 3 or not main.userPath then return end
-	local folder = main.userPath.."EquipmentIcons"
-	local path = folder.."/"..common.sha1(url)..".png"
-	local cached = io.open(path, "rb")
-	if cached then
-		cached:close()
-		icons[url] = loadImage(path)
-		return icons[url]
+local function validPNG(bytes)
+	if type(bytes) ~= "string" or #bytes > maxBytes or #bytes < 57 or bytes:sub(1, 16) ~= "\137PNG\r\n\26\n\0\0\0\13IHDR"
+		or bytes:sub(-12) ~= "\0\0\0\0IEND\174\66\96\130" then return false end
+	for _, offset in ipairs({ 17, 21 }) do
+		local a, b, c, d = bytes:byte(offset, offset + 3)
+		if a + b > 0 or c + d == 0 or c * 256 + d > 1024 then return false end
 	end
-	icons[url] = false
+	return true
+end
+
+local function read(path, limit)
+	local file = io.open(path, "rb")
+	if not file then return end
+	local bytes = file:read(limit + 1)
+	file:close()
+	return bytes
+end
+
+local function write(path, bytes)
+	local file = io.open(path, "wb")
+	if not file then return false end
+	local wrote = file:write(bytes)
+	return file:close() and wrote
+end
+
+local function loadArtwork(path)
+	local ok, image = pcall(loadImage, path)
+	if not ok then return end
+	local w, h = image:ImageSize()
+	if w and h and w > 0 and h > 0 then return image end
+end
+
+-- A saved PoB item retains its uniqueID but not the CDN URL. Store only
+-- a digest pointing to a verified PNG, never a URL or an arbitrary path.
+local function reference(id)
+	if type(id) ~= "string" or id == "" or #id > 1024 then return end
+	if not cache.refs[id] then
+		local path = cache.folder.."/"..common.sha1(id)..".ref"
+		local hash = read(path, 40)
+		cache.refs[id] = { path = path, hash = hash and #hash == 40 and hash:match("^%x+$") and hash:lower() or nil }
+	end
+	return cache.refs[id]
+end
+
+local function remember(ref, hash)
+	if not ref or ref.hash == hash or ref.target ~= hash or ref.retry and os.time() < ref.retry then return end
+	if write(ref.path, hash) then
+		ref.hash, ref.retry = hash, nil
+	else
+		ref.retry = os.time() + 120
+	end
+end
+
+local function artwork(entry)
+	if not main.userPath then return end
+	if cache.root ~= main.userPath then
+		cache = { root = main.userPath, folder = main.userPath.."EquipmentIcons", refs = { }, urls = { }, images = { } }
+	end
+	local ref = reference(entry.raw and entry.raw.id or entry.item and entry.item.uniqueID)
+	local url = entry.raw and entry.raw.icon
+	local hash = ref and ref.hash
+	if type(url) == "string" and #url <= 4096 and not url:find("[%c%s\\]") and not url:find("..", 1, true)
+		and (url:match("^https://web%.poecdn%.com/gen/image/") or url:match("^https://web%.poecdn%.com/image/")) then
+		cache.urls[url] = cache.urls[url] or common.sha1(url)
+		hash = cache.urls[url]
+		if ref then ref.target = hash end
+	else
+		url = nil
+	end
+	if not hash then return end
+	local folder, asset = cache.folder, cache.images[hash]
+	if not asset then
+		asset = { path = folder.."/"..hash..".png" }
+		cache.images[hash] = asset
+		if validPNG(read(asset.path, maxBytes)) then asset.image = loadArtwork(asset.path) end
+	end
+	if asset.image then
+		remember(ref, hash)
+		return asset.image
+	end
+	if not url or asset.busy or downloads >= 3 or asset.retry and os.time() < asset.retry then return end
+	asset.busy = true
 	downloads = downloads + 1
 	launch:DownloadPage(url, function(response, err)
 		downloads = downloads - 1
+		asset.busy = nil
 		local bytes = response and response.body
-		if err then retryAfter[url] = os.time() + 120 return end
-		if not bytes or #bytes > 2097152 or #bytes < 33 or bytes:sub(1, 8) ~= "\137PNG\r\n\26\n"
-			or bytes:sub(13, 16) ~= "IHDR" or bytes:sub(-8, -5) ~= "IEND" then return end
-		for _, offset in ipairs({ 17, 21 }) do
-			local a, b, c, d = bytes:byte(offset, offset + 3)
-			if a + b > 0 or c + d == 0 or c * 256 + d > 1024 then return end
+		if not err and validPNG(bytes) then
+			MakeDir(folder)
+			if write(asset.path, bytes) then asset.image = loadArtwork(asset.path) end
 		end
-		MakeDir(folder)
-		local file = io.open(path, "wb")
-		if not file then return end
-		local wrote = file:write(bytes)
-		file:close()
-		if wrote then icons[url] = loadImage(path) end
-	end, { timeout = 10, header = "Accept: image/png" })
+		if asset.image then remember(ref, hash) else asset.retry = os.time() + 120 end
+	end, { timeout = 10, header = "Accept: image/png", maxBinaryBytes = maxBytes })
+	return asset.image
 end
 
 local function drawArt(entry, x, y, w, h)
-	local image = artwork(entry.raw and entry.raw.icon)
+	local image = artwork(entry)
 	local tint = "^xFFFFFF"
 	if not image then
 		local icon = entry.icon
@@ -130,10 +192,11 @@ local function drawArt(entry, x, y, w, h)
 	local ratio = min(w / iw, h / ih)
 	SetDrawColor(tint)
 	DrawImage(image, x + (w - iw * ratio) / 2, y + (h - ih * ratio) / 2, iw * ratio, ih * ratio)
+	return true
 end
 
 local function clean(str)
-	return type(str) == "string" and str:gsub("%^", ""):gsub("%[.-|([^%]]+)%]", "%1"):gsub("[%[%]]", "") or ""
+	return type(str) == "string" and str:gsub("%^", ""):gsub("%[[^%[%]|]*|([^%]]+)%]", "%1"):gsub("[%[%]]", "") or ""
 end
 
 local function makeEntry(key, info, item, raw)
@@ -252,27 +315,41 @@ function equipment:Layout(vp)
 	for i, key in ipairs({ "Flask 1", "Charm 1", "Charm 2", "Charm 3", "Flask 2" }) do place(entries[key], cx(i), y, col, row) end
 end
 
-local function describe(entry)
+function equipment:Describe(entry)
 	local raw, item = entry.raw, entry.item
 	local result = { }
 	local function add(value, colour)
-		value = clean(value)
-		if value ~= "" then result[#result + 1] = { value, colour or ui.text } end
+		for row in clean(value):gmatch("[^\r\n]+") do
+			row = row:match("^%s*(.-)%s*$")
+			if row ~= "" then result[#result + 1] = { row, colour or ui.text } end
+		end
 	end
 	if raw then
 		if raw.ilvl then add("Niveau d'objet  "..raw.ilvl, ui.muted) end
-		for _, group in ipairs({ "properties", "requirements" }) do
+		for _, group in ipairs({ "properties", "requirements", "grantedSkills" }) do
+			local colour = group == "properties" and ui.text or group == "grantedSkills" and ui.accent or ui.muted
 			for _, prop in ipairs(raw[group] or { }) do
-				local values = { }
-				for _, pair in ipairs(prop.values or { }) do
-					if type(pair) == "table" and pair[1] then table.insert(values, tostring(pair[1])) end
+				if type(prop) == "table" then
+					local values = { }
+					for _, pair in ipairs(prop.values or { }) do
+						if type(pair) == "table" and pair[1] then table.insert(values, tostring(pair[1])) end
+					end
+					add((prop.name or prop.description or "").."  "..table.concat(values, " / "), colour)
+				else
+					add(prop, colour)
 				end
-				add((prop.name or "").."  "..table.concat(values, " / "), group == "properties" and ui.text or ui.muted)
 			end
 		end
-		for _, group in ipairs({ "enchantMods", "runeMods", "implicitMods", "fracturedMods", "explicitMods", "craftedMods", "mutatedMods" }) do
+		for _, group in ipairs({ "enchantMods", "runeMods", "implicitMods", "fracturedMods", "explicitMods", "craftedMods", "mutatedMods", "desecratedMods" }) do
 			for _, value in ipairs(raw[group] or { }) do
-				add(value, group == "runeMods" and ui.accent or group == "fracturedMods" and gold or "^xB3C4FF")
+				-- PoE 2 sends both plain strings and { description, flags } modifiers.
+				local flags = type(value) == "table" and (type(value.flags) == "table" and value.flags or value)
+				local colour = group == "runeMods" and ui.accent
+					or (group == "fracturedMods" or flags and flags.fractured) and gold
+					or (group == "craftedMods" or flags and flags.crafted) and "^xABEBFF"
+					or (group == "mutatedMods" or flags and flags.mutated) and "^xF69ADB"
+					or (group == "desecratedMods" or flags and flags.desecrated) and "^xD2A9FF"
+				add(flags and value.description or value, colour or "^xB3C4FF")
 			end
 		end
 		for _, socket in ipairs(raw.socketedItems or { }) do add(socket.typeLine or socket.name, ui.accent) end
@@ -302,8 +379,7 @@ function equipment:DrawSlot(box, hovered, selected)
 		end
 	end
 	if self.bag then
-		if box.raw.icon then drawArt(box, x + 4, y + 4, w - 8, h - 8) end
-		if not icons[box.raw.icon] then label(x + 2, y + h/2 - 7, 14, tint, box.name, w - 4, true, true) end
+		if not drawArt(box, x + 4, y + 4, w - 8, h - 8) then label(x + 2, y + h/2 - 7, 14, tint, box.name, w - 4, true, true) end
 		return
 	end
 	local slotColour = box.filled and ui.text or ui.disabled
@@ -356,7 +432,7 @@ function equipment:DrawDetails(box, wheel, mouseX, mouseY)
 	fill(line, x + 16, y, w - 32, 1)
 	local font = w > 430 and 18 or 16
 	local lines = { }
-	for _, stat in ipairs(describe(box)) do
+	for _, stat in ipairs(self:Describe(box)) do
 		for _, str in ipairs(main:WrapString(text.plain(stat[1]), font, w - 52)) do
 			lines[#lines + 1] = { str, stat[2] }
 		end
@@ -387,7 +463,7 @@ function equipment:DrawTooltip(box, vp)
 		tooltip:AddLine(20, box.colour..text.plain(box.name), "FONTIN")
 		if box.base ~= "" then tooltip:AddLine(16, box.colour..text.plain(box.base)) end
 		tooltip:AddSeparator(12)
-		local lines = describe(box)
+		local lines = self:Describe(box)
 		for i = 1, min(5, #lines) do tooltip:AddLine(16, lines[i][2]..text.plain(lines[i][1])) end
 		tooltip:AddSeparator(8)
 		tooltip:AddLine(14, ui.accent..text.plain("Cliquer pour voir les détails"))

@@ -12,7 +12,7 @@ L'accueil regroupe le suivi dans quatre vues. Pour y accéder depuis l'interface
 ### Démarrage et suivi
 
 1. Clique en haut à droite sur **Suivi** ou **Connexion**. Autorise Path of Exile si nécessaire et utilise **Choisir mon personnage**. La fréquence initiale est de 60 secondes.
-2. Dans **Suivi**, règle séparément la fréquence du personnage et celle du guide. **En pause** arrête le suivi du personnage. **Manuel** arrête les vérifications automatiques du guide. Tu peux conserver le palier **Auto** pour suivre ton niveau.
+2. Dans **Suivi**, règle séparément la fréquence du personnage et celle du guide. Par exemple, choisis **30 secondes** sur la ligne du personnage. PoB enregistre ce choix aussitôt et affiche le temps restant avant la prochaine vérification. **En pause** suspend le suivi du personnage, y compris au prochain démarrage. **Manuel** arrête les vérifications automatiques du guide.
 3. La prochaine ouverture normale restaure une copie de travail dédiée au personnage suivi. Une fois la réponse de PoE reçue, le nom et l'identifiant doivent correspondre avant que PoB actualise l'équipement, les gemmes et les passifs. Les liens de build ouverts explicitement gardent la priorité.
 4. En cas de coupure, la dernière copie enregistrée reste consultable et le suivi réessaie. L'heure de la dernière lecture s'affiche après une réponse valide. Si Path of Exile exige une nouvelle autorisation, passe par **Connexion**. Le renouvellement automatique dépend de la [durée de validité de l'autorisation de GGG](https://www.pathofexile.com/developer/docs/authorization).
 
@@ -25,7 +25,7 @@ La sélection du personnage, les fréquences et la copie de travail restent dans
 Dans **Options → Menu language / Langue**, choisis **Français** pour les menus principaux du build et l'import du personnage. **English** rétablit les menus d'origine. Le coach reste en français et les noms du jeu en anglais. Le reste de ce guide reprend les libellés anglais par défaut.
 
 1. Sauvegarde une copie de ton build si tu y testes du matériel ou des passifs. **Auto Refresh** réimporte les données du personnage dans les ensembles actifs du build ouvert. Il ne modifie rien en jeu.
-2. Dans **Import/Export Build**, autorise PoB sur le site de Path of Exile, sélectionne ton personnage et choisis **60 seconds** dans **Auto Refresh**. L'heure de la dernière lecture s'affiche après la première réponse. Les données du jeu peuvent arriver en décalé.
+2. Dans **Character Import**, autorise PoB sur le site de Path of Exile si nécessaire. Sélectionne ton personnage et choisis **30 seconds** dans **Auto Refresh**. La mention **Saved for next launch** confirme l’enregistrement sur ce PC. Tu peux recharger la liste, importer manuellement les passifs ou les objets de ce personnage et fermer PoB. Le suivi reprend à la prochaine ouverture. Laisse PoB ouvert pour les vérifications périodiques. En cas de coupure ou de limite imposée par le serveur, le délai peut dépasser 30 secondes.
 3. Ouvre **Guide & coach** avec **Ctrl + 8**. Garde **Auto** pour suivre ton niveau ou choisis une étape pour préparer la suite. Le bouton **Ronarray** permet de remplacer le lien du guide.
 4. Quand le suivi du personnage est actif, ouvrir **Guide & coach** lance aussi la lecture de Ronarray toutes les **60 s** par défaut. En haut à droite, choisis **30 s**, **60 s** ou **Manuel** pour régler le guide indépendamment du personnage. La fenêtre réduite du lecteur doit rester ouverte. Les deux suivis continuent sur les autres onglets du même build.
 

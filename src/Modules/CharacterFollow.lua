@@ -46,8 +46,11 @@ end
 
 function store.load(root)
 	local path = root.."GuideCache/CharacterFollow.json"
-	local data = read(path, 4096) or read(path..".bak", 4096)
-	if data then return store.validate(json.decode(data)) end
+	for _, file in ipairs({ path, path..".bak" }) do
+		local data = read(file, 4096)
+		local profile = data and store.validate(json.decode(data))
+		if profile then return profile end
+	end
 end
 
 function store.save(root, choice)
@@ -74,6 +77,11 @@ function store.startup(app, ignoreBuild)
 	app:SetMode("BUILD", false, "Mon personnage", xml or false, false, false, profile)
 end
 
+local function persist(build, profile)
+	build.followSaveError = not store.save(main.userPath, profile)
+	build.followRetryAt = build.followSaveError and GetTime() + 5000 or nil
+end
+
 function store.remember(build, event, choice)
 	if event == "auth" or event == "mismatch" then return end
 	local previous = main.followProfile
@@ -85,16 +93,18 @@ function store.remember(build, event, choice)
 	if not profile or not main.userPath then return end
 	if previous and previous.id == profile.id then
 		profile.guideURL, profile.guideSeconds, profile.stage = previous.guideURL, previous.guideSeconds, previous.stage
-		if previous.seconds == profile.seconds and previous.name == profile.name then return end
+		if event == "success" and previous.seconds == profile.seconds and previous.name == profile.name and not build.followSaveError then return end
 	end
 	main.followProfile = profile
-	build.followSaveError = not store.save(main.userPath, profile)
+	persist(build, profile)
 end
 
 function store.update(build)
 	local profile = main.followProfile
 	local refresh = build.importTab.characterRefresh
-	if not profile or not main.userPath or (not refresh and not build.followSession) or (refresh and refresh.id ~= profile.id) then return end
+	if not profile or not main.userPath then return end
+	if build.followRetryAt and GetTime() >= build.followRetryAt then persist(build, profile) end
+	if (not refresh and not build.followSession) or (refresh and refresh.id ~= profile.id) then return end
 	local guide = build.guideTab
 	if guide.started and (guide.url == source.defaultURL or guide.trustedURL == guide.url) and not guide.autoGuidePending then
 		local item = guide.controls.stage:GetSelValue()
@@ -102,19 +112,26 @@ function store.update(build)
 		local interval = guide.desiredInterval or guide.interval
 		if profile.guideURL ~= guide.url or profile.guideSeconds ~= interval or profile.stage ~= stage then
 			profile.guideURL, profile.guideSeconds, profile.stage = guide.url, interval, stage
-			build.followSaveError = not store.save(main.userPath, profile)
+			-- A second window can have a newer character selection. Changing
+			-- a guide in this window must not roll back that selection.
+			local saved = store.load(main.userPath)
+			if not saved or build.followSaveError or (saved.id == profile.id and saved.name == profile.name and saved.seconds == profile.seconds) then
+				persist(build, profile)
+			end
 		end
 	end
 	if not build.followSession or not refresh or not refresh.snapshot or build.cachedSnapshot == refresh.snapshot then return end
-	build.cachedSnapshot = refresh.snapshot
+	if build.followSnapshotRetryAt and GetTime() < build.followSnapshotRetryAt then return end
 	local xml = build:SaveDB("code")
 	if xml and write(cacheFile(main.userPath, profile.id), xml) then
+		build.cachedSnapshot = refresh.snapshot
+		build.followSnapshotRetryAt = nil
 		build.cachedCharacterId = profile.id
 		-- This working copy is already backed up. Avoid the normal development
 		-- auto-save to ~~temp~~, which may contain a different, unsaved build.
 		if build.home.active and not build.dbFileName then build:ResetModFlags() end
 	else
-		build.followSaveError = true
+		build.followSnapshotRetryAt = GetTime() + 5000
 	end
 end
 

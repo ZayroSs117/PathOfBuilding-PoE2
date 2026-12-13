@@ -66,6 +66,7 @@ end
 
 function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink, profile)
 	self.home, self.cachedSnapshot, self.cachedCharacterId, self.followSaveError = nil, nil, nil, nil
+	self.followRetryAt, self.followSnapshotRetryAt = nil, nil
 	self.followSession = type(profile) == "table" and profile == main.followProfile
 	self.dbFileName = dbFileName
 	self.buildName = buildName

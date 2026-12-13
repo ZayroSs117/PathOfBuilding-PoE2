@@ -252,11 +252,11 @@ end
 ---Download the given page in the background, and calls the provided callback function when done:
 ---@param url string
 ---@param callback fun(response:table, errMsg:string) @ response = { header, body }
----@param params? table @ params = { header, body, timeout }
+---@param params? table @ params = { header, body, timeout, maxBinaryBytes }
 function launch:DownloadPage(url, callback, params)
 	params = params or {}
 	local script = [[
-		local url, requestHeader, requestBody, connectionProtocol, proxyURL, noSSL, timeout, loopback = ...
+		local url, requestHeader, requestBody, connectionProtocol, proxyURL, noSSL, timeout, loopback, maxBinaryBytes = ...
 		local responseHeader = ""
 		local responseBody = ""
 		ConPrintf("Downloading page at: %s", url)
@@ -272,7 +272,7 @@ function launch:DownloadPage(url, callback, params)
 		easy:setopt_url(url)
 		easy:setopt(curl.OPT_USERAGENT, "Path of Building/]]..self.versionNumber..[[")
 		easy:setopt(curl.OPT_ACCEPT_ENCODING, "")
-		easy:setopt(curl.OPT_FOLLOWLOCATION, loopback and 0 or 1)
+		easy:setopt(curl.OPT_FOLLOWLOCATION, (loopback or maxBinaryBytes) and 0 or 1)
 		if timeout then
 			easy:setopt(curl.OPT_TIMEOUT, timeout)
 		end
@@ -297,6 +297,7 @@ function launch:DownloadPage(url, callback, params)
 			return true
 		end)
 		easy:setopt_writefunction(function(data)
+			if maxBinaryBytes and #responseBody + #data > maxBinaryBytes then return false end
 			responseBody = responseBody .. data
 			return true
 		end)
@@ -312,14 +313,23 @@ function launch:DownloadPage(url, callback, params)
 			errMsg = "No data returned"
 		end
 		ConPrintf("Download complete. Status: %s", errMsg or "OK")
+		-- SimpleGraphic returns NUL-terminated strings. Escape just the NUL
+		-- and the escape byte so image data survives the thread boundary.
+		if maxBinaryBytes then
+			responseBody = responseBody:gsub("\1", "\1\1"):gsub("%z", "\1\2")
+		end
 		return responseBody, errMsg, responseHeader
 	]]
 	local loopback = url:match("^http://127%.0%.0%.1:1234/") ~= nil
-	local id = LaunchSubScript(script, "", "ConPrintf", url, params.header, params.body, self.connectionProtocol, self.proxyURL, self.noSSL or false, params.timeout, loopback)
+	local limit = params.maxBinaryBytes
+	local id = LaunchSubScript(script, "", "ConPrintf", url, params.header, params.body, self.connectionProtocol, self.proxyURL, self.noSSL or false, params.timeout, loopback, limit)
 	if id then
 		self.subScripts[id] = {
 			type = "DOWNLOAD",
 			callback = function(responseBody, errMsg, responseHeader)
+				if limit and responseBody then
+					responseBody = responseBody:gsub("\1(.)", { ["\1"] = "\1", ["\2"] = "\0" })
+				end
 				callback({header=responseHeader, body=responseBody}, errMsg)
 			end
 		}

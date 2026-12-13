@@ -446,6 +446,7 @@ function DropDownClass:OnKeyUp(key)
 	if not self:IsShown() or not self:IsEnabled() then
 		return
 	end
+	if self.ignoreClosedWheel and not self.dropped and (key == "WHEELUP" or key == "WHEELDOWN") then return end
 	if self.selControl then
 		local newSel = self.selControl:OnKeyUp(key)
 		if newSel then

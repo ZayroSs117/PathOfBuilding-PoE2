@@ -74,6 +74,7 @@ function Home:CharacterHome(build)
 			{ label = key == "rate" and "En pause" or "Manuel", seconds = 0 },
 			{ label = "30 secondes", seconds = 30 }, { label = "60 secondes", seconds = 60 },
 		}, function(_, item) action(item.seconds) end)
+		c[key].ignoreClosedWheel = true
 	end
 	frequency("rate", function(seconds)
 		local tab, profile = build.importTab, main.followProfile
@@ -82,8 +83,8 @@ function Home:CharacterHome(build)
 			tab:SetCharacterRefresh(0)
 		elseif not tab:SetCharacterRefresh(seconds) then
 			if profile and build.followSession then
+				follow.remember(build, "start", { name = profile.name, id = profile.id, seconds = seconds })
 				tab:ResumeCharacterRefresh({ name = profile.name, id = profile.id, seconds = seconds })
-				if tab.characterRefresh then follow.remember(build, "start", tab.characterRefresh) end
 			else
 				self:ChooseCharacter(seconds)
 			end
@@ -141,7 +142,8 @@ function Home:ChooseCharacter(seconds)
 		for i, entry in ipairs(entries) do
 			if refresh and entry.char.id == refresh.id or not refresh and entry.char.current then pop.pick.selIndex = i end
 		end
-		local period = seconds or refresh and refresh.seconds or 60
+		local saved = build.followSession and main.followProfile
+		local period = seconds or refresh and refresh.seconds or saved and saved.seconds > 0 and saved.seconds or 60
 		pop.details = new("LabelControl"):LabelControl(nil, { 0, 78, 0, 16 },
 			text.plain(build.followSession and "Le suivi reprendra sur ce personnage à chaque démarrage." or "Le suivi remplacera les objets, gemmes et passifs de ce build."))
 		pop.start = new("ButtonControl"):ButtonControl(nil, { -80, 110, 150, 30 }, "Suivre / "..period.." s", function()
@@ -195,7 +197,8 @@ function Home:Status()
 	elseif cached and (not refresh or not refresh.snapshot) then
 		status = "Copie locale  ·  "..status
 	end
-	if build.followSaveError then status = "Sauvegarde locale impossible" end
+	if build.followSnapshotRetryAt then status = "Copie locale indisponible" end
+	if build.followSaveError then status = "Réglage non enregistré" end
 	return name or "Mon personnage", status, cached
 end
 
@@ -250,7 +253,8 @@ function Home:Layout(view)
 	end
 	place(c.rate, x + col, line, cardWidth - col - 20, 30)
 	c.rate.enabled = not pending and (logged or self.build.followSession)
-	c.rate:SelByValue(refresh and refresh.seconds or 0, "seconds")
+	local saved = self.build.followSession and main.followProfile
+	c.rate:SelByValue(refresh and refresh.seconds or saved and saved.seconds or 0, "seconds")
 	place(c.guide, x + 20, line + gap, 176, 30)
 	place(c.now, x + 206, line + gap, 110, 30)
 	c.now.enabled = not guide.pending and GetTime() >= (guide.retryAt or 0)
@@ -273,8 +277,18 @@ function Home:DrawSettings()
 		label(x + 20, top + 34, 16, ui.muted, detail, w - 40)
 		if gap >= 150 then label(x + 20, top + 58, 16, ui.accent, note, w - 40) end
 	end
-	local description = "Le personnage et la fréquence sont mémorisés sur ce PC."
-	if not tab.characterRefresh then description = "Choisis ton personnage pour activer le suivi à chaque démarrage." end
+	local saved, refresh = main.followProfile, tab.characterRefresh
+	local description = "Choisis ton personnage pour activer le suivi à chaque démarrage."
+	if build.followSaveError then
+		description = "Nouvelle tentative d’enregistrement dans quelques secondes."
+	elseif saved and refresh and saved.id == refresh.id and saved.seconds == refresh.seconds then
+		description = "Réglage enregistré. Le suivi reprendra à chaque ouverture de PoB."
+		local left = tab:SecondsUntilRefresh()
+		if left then status = status.."  ·  Prochaine vérification dans "..left.." s" end
+	elseif saved and build.followSession then
+		description = saved.seconds == 0 and "Pause enregistrée. Choisis une fréquence pour reprendre." or
+			"Fréquence enregistrée de "..saved.seconds.." s. Vérifie le personnage et la connexion."
+	end
 	local progress = type(tab.charImportStatus) == "function" and tab.charImportStatus()
 	if progress then status = "Valide la connexion dans ton navigateur." end
 	card(y, "Personnage   /   "..name, self.problem or status, description)
@@ -292,7 +306,7 @@ function Home:DrawHeader(view)
 	local loading = refresh and not refresh.snapshot and not cached
 	local detail = loading and "Path of Exile 2" or (build.spec.curClassName.."  ·  Niv. "..build.characterLevel)
 	local w = view.width < 1080 and self.controls.sync.x - 26 or self.controls.gear.x - 30
-	local warning = build.followSaveError or tab.characterRefreshState == "auth" or tab.characterRefreshState == "mismatch"
+	local warning = build.followSaveError or build.followSnapshotRetryAt or tab.characterRefreshState == "auth" or tab.characterRefreshState == "mismatch"
 	local colour = warning and red or tab.characterRefreshState == "ready" and ui.accent or gold
 	fill(ui.panel, 0, 0, view.width, self.top - 4)
 	fill(ui.divider, 0, self.top - 4, view.width, 1)

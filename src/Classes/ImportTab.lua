@@ -39,7 +39,7 @@ function ImportTabClass:UpdateMenuLanguage()
 		charImportItemsClearSkills = "Supprimer les aptitudes actuelles avant l'import.",
 		charImportItemsClearItems = "Supprimer tous les objets équipés avant l'import.",
 		charImportItemsIgnoreWeaponSwap = "Ignorer les objets et aptitudes du jeu d'armes secondaire.",
-		charRefreshInterval = "Actualise l'arbre actif, l'équipement et les gemmes tant que le build reste ouvert. Utilise Enreg. sous pour garder une copie.",
+		charRefreshInterval = "Le personnage et la fréquence sont enregistrés pour la prochaine ouverture. Choisis Arrêt pour suspendre le suivi.",
 	}, "tooltipText")
 	menu.apply(controls.charRefreshInterval.list, { "Arrêt", "30 secondes", "60 secondes" })
 	controls.logoutApiButton.fontSize = main.menuLanguage == "fr" and 15 or 19
@@ -140,7 +140,6 @@ function ImportTabClass:ImportTab(build)
 	self.controls.charSelectLeagueLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelectHeader, "TOPLEFT" }, { 442, 0, 0, 16 }, main.ui.muted.."League")
 	self.controls.charSelectLeague = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.charSelectLeagueLabel, "BOTTOMLEFT" }, { 0, 6, 206, 22 }, nil, function(index, value)
 		if value.loadCharacters then
-			self:StopCharacterRefresh(nil, "stop")
 			self.controls.charSelectLeague.selIndex = 1
 			self:DownloadCharacterList()
 			return
@@ -191,12 +190,33 @@ function ImportTabClass:ImportTab(build)
 		{ label = "60 seconds", seconds = 60 },
 	}, function(_, value)
 		self:SetCharacterRefresh(value.seconds)
-	end, "Keeps the active tree, equipment and skills in sync while this build is open. Use Save As to keep a separate planning build.")
+	end, "Saves this character and refresh interval for the next launch. Choose Off to pause automatic refresh.")
+	self.controls.charRefreshInterval.ignoreClosedWheel = true
+	self.controls.charSelect.ignoreClosedWheel = true
+	self.controls.charSelectLeague.ignoreClosedWheel = true
 	self.controls.charRefreshInterval.enabled = function()
 		return self.charImportMode == "SELECTCHAR" and self.controls.charSelect:GetSelValue() ~= nil
 	end
 	self.controls.charRefreshStatus = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charRefreshLabel, "BOTTOMLEFT" }, { 0, 10, 0, 16 }, function()
 		return menu.status(self.characterRefreshStatus) or main.ui.muted..menu.text("Updates the active tree, equipment and gems in this build.", "Actualise l'arbre actif, l'équipement et les gemmes du build.")
+	end)
+	self.controls.charRefreshSaved = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charRefreshStatus, "BOTTOMLEFT" }, { 0, 5, 0, 16 }, function()
+		if self.build.followSaveError then
+			return colorCodes.WARNING..menu.text("Could not save. Retrying...", "Échec de l'enregistrement. Nouvel essai...")
+		end
+		local saved, refresh = main.followProfile, self.characterRefresh
+		local selected = self.controls.charSelect:GetSelValue()
+		if not saved or not selected or selected.char.id ~= saved.id or selected.char.name ~= saved.name then return "" end
+		if not refresh then
+			return saved.seconds == 0 and main.ui.muted..menu.text("Pause saved.", "Pause enregistrée.") or ""
+		end
+		if saved.seconds ~= refresh.seconds or refresh.id ~= saved.id then return "" end
+		local label = menu.text("Saved for next launch", "Enregistré pour la prochaine ouverture")
+		local left = self:SecondsUntilRefresh()
+		if left and (self.controls.sectionCharImport.width or 0) >= 556 then
+			label = label..menu.text("  /  Next check in ", "  /  Prochaine vérification dans ")..left.." s"
+		end
+		return main.ui.accent..label
 	end)
 	self:UpdateMenuLanguage()
 
@@ -730,7 +750,43 @@ function ImportTabClass:Draw(viewPort, inputEvents)
 	self:DrawControls(viewPort)
 end
 
+-- A one-off import is not an instruction to forget the refresh preference.
+-- Keep the existing job (including its due time and rate limit), but don't
+-- let it run in parallel with a manual request.
+local function suspendForImport(self)
+	local refresh = self.characterRefresh
+	if refresh then
+		if not self:CharacterRefreshMatches(refresh) then
+			self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.", "mismatch")
+			return
+		end
+		self.characterRefreshPending = true
+	end
+	return refresh
+end
+
+local function finishImportRequest(self, refresh, mode, body, errMsg)
+	if refresh then self.characterRefreshPending = false end
+	if self.build.importTab ~= self or main.mode ~= "BUILD" or main.newMode or self.charImportMode ~= mode then
+		return false
+	end
+	if not refresh then return true end
+	self.charImportMode = "SELECTCHAR"
+	if self.characterRefresh ~= refresh then return false end
+	if not self:CharacterRefreshMatches(refresh) then
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.", "mismatch")
+		return false
+	end
+	if errMsg then
+		self:ApplyCharacterRefresh(refresh, body, errMsg)
+		self.charImportStatus = self.characterRefreshStatus
+		return false
+	end
+	return true
+end
+
 function ImportTabClass:DownloadCharacterList()
+	if self.characterRefreshPending or self.authCheckPending then return end
 	function FindMatchingStandardLeague(league)
 		-- Find a Standard league name for a given league name
 		-- Reference https://api.pathofexile.com/league?realm=pc
@@ -748,6 +804,7 @@ function ImportTabClass:DownloadCharacterList()
 		end
 	end
 
+	local refresh = suspendForImport(self)
 	self.charImportMode = "DOWNLOADCHARLIST"
 	self.charImportStatus = "Retrieving character list..."
 	local realm = realmList[self.controls.accountRealm.selIndex]
@@ -755,6 +812,7 @@ function ImportTabClass:DownloadCharacterList()
 		if updateSettings then
 			self:SaveApiSettings()
 		end
+		if not finishImportRequest(self, refresh, "DOWNLOADCHARLIST", body, errMsg) then return end
 		if errMsg == main.api.ERROR_NO_AUTH then
 			self.charImportMode = "AUTHENTICATION"
 			self.charImportStatus = colorCodes.WARNING.."Not authenticated"
@@ -780,17 +838,16 @@ function ImportTabClass:DownloadCharacterList()
 			self.charImportMode = "GETACCOUNTNAME"
 			return
 		end
-		local charList, _pos, errDecode = dkjson.decode(body)
-		if errDecode then
+		local result = type(body) == "string" and dkjson.decode(body)
+		local charList = type(result) == "table" and result.characters
+		if type(charList) ~= "table" then
 			self.charImportStatus = colorCodes.NEGATIVE.."Error processing character list, try again later"
-			self.charImportMode = "GETACCOUNTNAME"
+			self.charImportMode = refresh and "SELECTCHAR" or "GETACCOUNTNAME"
 			return
 		end
-		charList = charList.characters
-		--ConPrintTable(charList)
 		if #charList == 0 then
 			self.charImportStatus = colorCodes.NEGATIVE.."The account has no characters to import."
-			self.charImportMode = "GETACCOUNTNAME"
+			self.charImportMode = refresh and "SELECTCHAR" or "GETACCOUNTNAME"
 			return
 		end
 
@@ -799,7 +856,9 @@ function ImportTabClass:DownloadCharacterList()
 		self.lastRealm = realm.id
 		main.lastRealm = realm.id
 		local leagueList = { }
+		local tracked
 		for _, char in ipairs(charList) do
+			if refresh and char.id == refresh.id and char.name == refresh.name then tracked = char end
 			if not isValueInArray(leagueList, char.league) then
 				t_insert(leagueList, char.league)
 			end
@@ -816,7 +875,16 @@ function ImportTabClass:DownloadCharacterList()
 		t_insert(self.controls.charSelectLeague.list, {
 			label = "All",
 		})
-		-- set the league combo to the last used if possible, used for previously imported characters
+		-- The first character after sorting need not be the one being tracked.
+		if tracked then
+			self.lastLeague = tracked.league
+			charSelectLeague:SelByValue(tracked.league, "league")
+		else
+			if refresh then
+				self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue.", "mismatch")
+			end
+			-- Set the league combo to the last used if possible.
+			charSelectLeague.selIndex = 1
 			if self.lastLeague then
 				charSelectLeague:SelByValue(self.lastLeague, "league")
 				-- check that it worked
@@ -831,14 +899,11 @@ function ImportTabClass:DownloadCharacterList()
 						self.lastLeague = standardLeagueName
 					end
 				end
-			else
-				if self.controls.charSelectLeague.selIndex > #self.controls.charSelectLeague.list then
-					self.controls.charSelectLeague.selIndex = 1
-				end
+			end
 		end
 		self.lastCharList = charList
 		self:BuildCharacterList(self.controls.charSelectLeague:GetSelValueByKey("league"))
-	end)
+	end, refresh ~= nil)
 end
 
 local function characterListEntry(char, league, tree)
@@ -871,9 +936,11 @@ function ImportTabClass:BuildCharacterList(league)
 		return a.char.name:lower() < b.char.name:lower()
 	end)
 	self.controls.charSelect.selIndex = 1
-	if self.lastCharacterHash then
+	local refresh = self.characterRefresh
+	if refresh or self.lastCharacterHash then
 		for i, char in ipairs(self.controls.charSelect.list) do
-			if common.sha1(char.char.name) == self.lastCharacterHash then
+			if refresh and char.char.id == refresh.id and char.char.name == refresh.name
+				or not refresh and common.sha1(char.char.name) == self.lastCharacterHash then
 				self.controls.charSelect.selIndex = i
 				break
 			end
@@ -893,10 +960,10 @@ end
 function ImportTabClass:DownloadCharacter(callback)
 	local charSelect = self.controls.charSelect
 	local selected = charSelect:GetSelValue()
-	if not selected or self.characterRefreshPending then
+	if not selected or self.characterRefreshPending or self.authCheckPending then
 		return
 	end
-	self:StopCharacterRefresh(nil, "stop")
+	local refresh = suspendForImport(self)
 	self.charImportMode = "IMPORTING"
 	self.charImportStatus = "Retrieving character data..."
 	local realm = realmList[self.controls.accountRealm.selIndex]
@@ -904,9 +971,7 @@ function ImportTabClass:DownloadCharacter(callback)
 		if updateSettings then
 			self:SaveApiSettings()
 		end
-		if self.build.importTab ~= self or main.mode ~= "BUILD" or main.newMode then
-			return
-		end
+		if not finishImportRequest(self, refresh, "IMPORTING", body, errMsg) then return end
 		self.charImportMode = "SELECTCHAR"
 		if errMsg then
 			if errMsg == main.api.ERROR_NO_AUTH then
@@ -932,6 +997,7 @@ function ImportTabClass:DownloadCharacter(callback)
 		end
 		if charSelect:GetSelValue() ~= selected or charData.id ~= selected.char.id or charData.name ~= selected.char.name then
 			self.charImportStatus = colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue."
+			if refresh then self:StopCharacterRefresh(self.charImportStatus, "mismatch") end
 			return
 		end
 		if self.lastCharacterHash ~= common.sha1(selected.char.name) then self.manualCharacterSnapshot = nil end
@@ -940,7 +1006,7 @@ function ImportTabClass:DownloadCharacter(callback)
 		local league = self.controls.charSelectLeague:GetSelValue()
 		charSelect.list[charSelect.selIndex] = characterListEntry(charData, league and league.league, self.build.latestTree)
 		callback(charData)
-	end)
+	end, refresh ~= nil)
 end
 
 -- These are the only fields the local preference store needs. Never pass a
@@ -1048,11 +1114,19 @@ function ImportTabClass:CharacterRefreshMatches(refresh)
 		and self.build.skillsTab.socketGroupList == refresh.skillSet
 end
 
+function ImportTabClass:SecondsUntilRefresh()
+	local refresh = self.characterRefresh
+	if not refresh or self.characterRefreshPending or self.authCheckPending or not refresh.nextAt then return end
+	local left = math.ceil((refresh.nextAt - GetTime()) / 1000)
+	if left > 0 then return left end
+end
+
 function ImportTabClass:UpdateCharacterRefresh()
 	local refresh = self.characterRefresh
 	if not refresh or main.newMode or self.authCheckPending then
 		return
 	end
+	if self.characterRefreshPending and (self.charImportMode == "IMPORTING" or self.charImportMode == "DOWNLOADCHARLIST") then return end
 	if not self:CharacterRefreshMatches(refresh) then
 		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.", "mismatch")
 		return

@@ -148,4 +148,58 @@ describe("Local character home", function()
 		build.controls.modeHome:Click()
 		assert.is_true(home.active)
 	end)
+
+	it("persists 30 s from the classic importer, including a manual import, then resumes the same feed", function()
+		local tab = build.importTab
+		tab.charImportMode, tab.lastCharList = "SELECTCHAR", { sample }
+		tab:BuildCharacterList(nil)
+		tab.controls.charRefreshInterval:SetSel(2)
+		assert.are.equal(30, follow.load(main.userPath).seconds)
+		tab:UpdateCharacterRefresh()
+		requests[1](json.encode({ character = sample }))
+		tab:DownloadItems()
+		requests[2](json.encode({ character = sample }))
+		assert.is_truthy(tab.controls.charRefreshSaved:GetProperty("label"):find("30 s", 1, true))
+		tab.controls.charRefreshInterval:OnKeyUp("WHEELUP")
+		assert.are.equal(30, tab.characterRefresh.seconds)
+		boot()
+		assert.are.equal(3, #requests)
+		requests[3](json.encode({ character = sample }))
+		assert.are.equal(sample.id, build.importTab.characterRefresh.id)
+		assert.are.equal(30, build.importTab.characterRefresh.seconds)
+		build.home:Open("sync")
+		runCallback("OnFrame")
+		build.home.controls.rate:OnKeyUp("WHEELUP")
+		assert.are.equal(30, follow.load(main.userPath).seconds)
+	end)
+
+	it("retries a failed write and recovers a known good backup", function()
+		profile.seconds = 30
+		local open = io.open
+		io.open = function(path, mode)
+			if mode ~= "wb" then return open(path, mode) end
+		end
+		follow.remember(build, "start", profile)
+		assert.is_true(build.followSaveError)
+		io.open = open
+		build.followRetryAt = 0
+		follow.update(build)
+		assert.is_false(build.followSaveError)
+		local key = dir.."CharacterFollow.json"
+		assert.are.equal(30, follow.load(main.userPath).seconds)
+		files[key..".bak"], files[key] = files[key], "{"
+		assert.are.equal(30, follow.load(main.userPath).seconds)
+	end)
+
+	it("does not undo a 30 s choice in another window when changing the guide", function()
+		assert.is_true(follow.save(main.userPath, profile))
+		boot()
+		requests[1](json.encode({ character = sample }))
+		runCallback("OnFrame")
+		profile.seconds = 30
+		assert.is_true(follow.save(main.userPath, profile))
+		build.guideTab.controls.stage:SetSel(4)
+		runCallback("OnFrame")
+		assert.are.equal(30, follow.load(main.userPath).seconds)
+	end)
 end)
