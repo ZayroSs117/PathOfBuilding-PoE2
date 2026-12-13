@@ -410,6 +410,7 @@ return {
 		{ label = "Tvalue Override (ms)", modName = "MultiplierPvpTvalueOverride" },
 		{ label = "PvP Multiplier", cfg = "skill", modName = "PvpDamageMultiplier" },
 	}, },
+	{ label = "Vampiric Boost", haveOutput = "VampiricBoostUptimeRatio", { format = "{2:output:VampiricBoostUptimeRatio}%", { breakdown = "VampiricBoostUptimeRatio" }, { modName = "VampiricBoostInterval", cfg = "skill" }, }, },
 	{ label = "Skill DPS", flag = "notAverage", notFlag = "triggered", { format = "{1:output:TotalDPS}", { breakdown = "TotalDPS" }, { label = "DPS Multiplier", modName = "DPS", cfg = "skill" }, }, },
 	{ label = "Skill PvP DPS", flag = "notAveragePvP", { format = "{1:output:PvpTotalDPS}", { breakdown = "PvpTotalDPS" },
 		{ label = "Tvalue Override (ms)", modName = "MultiplierPvpTvalueOverride" },

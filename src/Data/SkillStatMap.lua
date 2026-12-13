@@ -3004,6 +3004,16 @@ return function(mod, flag, skill)
 	mod("IceCrystalLife", "INC", nil),
 },
 -- Parry
+["base_skill_applies_parry"] = {
+	skill("appliesParried", true),
+},
+["base_cannot_apply_parried"] = {
+	skill("cannotApplyParried", true),
+},
+["parry_duration_ms_+"] = {
+	mod("ParryDebuffDuration", "BASE", nil),
+	div = 1000,
+},
 ["base_parry_buff_damage_taken_+%_final_to_apply"] = {
 	mod("DamageTaken", "MORE", nil, ModFlag.Attack, 0, { type = "GlobalEffect", effectType = "Debuff", effectName = "Parry Debuff", effectCond = "ParryActive" }, { type = "Condition", var = "Effective" }),
 	skill("parryDebuffBaseMagnitude", nil),

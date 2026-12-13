@@ -2704,7 +2704,10 @@ function buildMode:CompareStatList(tooltip, statList, actor, baseOutput, compare
 				local color = ((statData.lowerIsBetter and diff < 0) or (not statData.lowerIsBetter and diff > 0)) and colorCodes.POSITIVE or colorCodes.NEGATIVE
 				local val = diff * ((statData.pc or statData.mod) and 100 or 1)
 				local valStr = s_format("%+"..statData.fmt, val) -- Can't use self:FormatStat, because it doesn't have %+. Adding that would have complicated a simple function
-
+				-- Small changes such as averaged life leech can otherwise read as -0.0.
+				if valStr:match("^[+-]0%.0+$") then
+					valStr = s_format("%+.3f", val)
+				end
 				valStr = formatNumSep(valStr)
 
 				local line = s_format("%s%s %s", color, valStr, statData.label)

@@ -226,6 +226,38 @@ local function calcDamage(activeSkill, output, cfg, breakdown, damageType, typeF
 			round(summedMax * inc * more * moreMaxDamage + addMax)
 end
 
+-- Periodic Vampiric Boosts apply to the player's own strikes. Average mode
+-- estimates continuous use of this skill, as for the other periodic boosts.
+local function applyVampiricBoost(activeSkill, output, breakdown)
+	local types = activeSkill.skillTypes
+	if not types[SkillType.Strike] or types[SkillType.UsedByProxy] or types[SkillType.OtherThingUsesSkill] then
+		return
+	end
+	local list = activeSkill.skillModList
+	local interval = list:Max(activeSkill.skillCfg, "VampiricBoostInterval")
+	if not interval or not output.Speed or output.Speed <= 0 then
+		return
+	end
+	local maxHit = list:Flag(nil, "Condition:WarcryMaxHit")
+	local fraction = maxHit and 1 or m_min(1, 1 / (output.Speed * interval))
+	local more = data.gameConstants.VampiricStrikePhysicalDamagePlusPercentFinal
+	local leech = data.gameConstants.VampiricStrikePhysicalAttackDamageLeechedAsLifePermyriad / 100
+	output.VampiricBoostUptimeRatio = fraction * 100
+	output.VampiricBoostPhysicalMore = more * fraction
+	-- The leech engine uses the averaged physical hit. Weight the leech by
+	-- damage dealt on boosted hits, not just by the fraction of strikes.
+	output.VampiricBoostLifeLeech = leech * fraction * (100 + more) / (100 + more * fraction)
+	list:NewMod("PhysicalDamageLifeLeech", "BASE", output.VampiricBoostLifeLeech, "Vampiric Boost", ModFlag.Attack)
+	if breakdown then
+		breakdown.VampiricBoostUptimeRatio = {
+			maxHit and "Max Hit: one boosted strike" or s_format("Average: %.2f strikes/sec, one boost every %.2fs", output.Speed, interval),
+			s_format("= %.2f%% ^8(boosted strikes)", output.VampiricBoostUptimeRatio),
+			s_format("%.2f%% more physical damage ^8(%.2f%% on boosted strikes)", output.VampiricBoostPhysicalMore, more),
+			s_format("%.2f%% of physical attack damage leeched as life ^8(%.2f%% on boosted strikes)", output.VampiricBoostLifeLeech, leech),
+		}
+	end
+end
+
 ---Calculates the area percentage after the client integer rounding stages.
 ---@param incArea number @Additive modifier
 ---@param moreArea number @Multiplicative modifier
@@ -3491,6 +3523,10 @@ function calcs.offence(env, actor, activeSkill)
 		end
 	end
 
+	if env.mode_buffs and actor == env.player and isAttack and skillFlags.hit and not skillFlags.totem then
+		applyVampiricBoost(activeSkill, output, breakdown)
+	end
+
 	-- dynamic way of calculating the Ancestral Boost from a single source without duplicating the code
 	-- uptimeOverride: Ancestral Empowerment
 	-- combinedCalcs: ignore INC AoE as we will run that in calcCombinedAncestralBoost
@@ -3870,7 +3906,7 @@ function calcs.offence(env, actor, activeSkill)
 		-- Ancestrally Boosted attacks are also Empowered, so we need to check for the highest uptime among both lists
 		-- we can use these ratio flags to max the uptime for attacks/skills that guarantee Ancestrally Boosted or Empowered in specific cases like Crescendo III
 		local maxEmpoweredUptimeRatio = (skillModList:Flag(cfg, "MaxBoostedUptimeRatio") or skillModList:Flag(cfg, "MaxEmpoweredUptimeRatio")) and 100
-		local warcryList = { "InfernalCryUptimeRatio" }
+		local warcryList = { "InfernalCryUptimeRatio", "VampiricBoostUptimeRatio" }
 		local ancestralBoostList = { "AncestralEmpowermentCombinedUptimeRatio", "AncestralEmpowermentUptimeRatio", "FistOfWarUptimeRatio", "AncestralCallUptimeRatio" }
 		local combinedList = {}
 		for _, ratio in ipairs(warcryList) do
@@ -4408,6 +4444,15 @@ function calcs.offence(env, actor, activeSkill)
 						output.allMult = output.ScaledDamageEffect * output.FistOfWarDamageEffect * output.AncestralCallDamageEffect * output.AncestralEmpowermentDamageEffect * output.AncestralEmpowermentCombinedDamageEffect * globalOutput.OffensiveWarcryEffect
 					end
 					local allMult = output.allMult
+					-- Apply the weighted boost alongside other periodic hit effects.
+					-- Rounding it into the base hit loses small gains on fast strikes.
+					if damageType == "Physical" and globalOutput.VampiricBoostPhysicalMore then
+						local boost = 1 + globalOutput.VampiricBoostPhysicalMore / 100
+						allMult = allMult * boost
+						if pass == 2 and breakdown then
+							t_insert(breakdown[damageType], s_format("x %.4f ^8(Vampiric Boost)", boost))
+						end
+					end
 					if pass == 1 then
 						-- Apply crit multiplier
 						allMult = allMult * output.CritMultiplier
@@ -6699,18 +6744,25 @@ function calcs.offence(env, actor, activeSkill)
 			}
 		end
 	end
-	if skillData.parryDebuffDuration and skillData.parryDebuffDuration > 0 then
+	-- 1.0 uses a shared base duration for skills that inflict Parried.
+	-- A duration bonus alone neither inflicts the debuff nor enables its damage effect.
+	local parryBaseDuration = skillData.parryDebuffDuration or (skillData.appliesParried and data.gameConstants.ParryBaseDurationMS / 1000)
+	if parryBaseDuration and parryBaseDuration > 0 and not skillData.cannotApplyParried then
+		local addedDuration = skillModList:Sum("BASE", skillCfg, "ParryDebuffDuration")
+		local durationMod = m_max(0, calcLib.mod(skillModList, skillCfg, "ParryDebuffDuration"))
 		local expirationMult = calcBuffExpirationMult(enemyDB, skillCfg)
-		--skillModList:NewMod("ParryDebuffDuration", "BASE", skillData.parryDebuffDuration, "Base value from skill")
-		output.ParryDebuffDuration = skillData.parryDebuffDuration * calcLib.mod(skillModList, skillCfg, "ParryDebuffDuration") * (expirationMult or 0)
+		output.ParryDebuffDuration = m_max(0, parryBaseDuration + addedDuration) * durationMod * expirationMult
 		if breakdown then
 			breakdown.ParryDebuffDuration = {
-				s_format("Duration of parry debuff on enemy:\n"),
-				s_format(""),
-				s_format("%.2fs ^8(base duration)", skillData.parryDebuffDuration),
-				s_format("x %.2f ^8(modifier)", calcLib.mod(skillModList, skillCfg, "ParryDebuffDuration")),
+				"Duration of Parried on enemy:",
+				"",
+				s_format("%.2fs ^8(base duration)", parryBaseDuration),
 			}
-			if expirationMult and expirationMult ~= 1 then
+			if addedDuration ~= 0 then
+				t_insert(breakdown.ParryDebuffDuration, s_format("%+.2fs ^8(additional duration)", addedDuration))
+			end
+			t_insert(breakdown.ParryDebuffDuration, s_format("x %.2f ^8(modifier)", durationMod))
+			if expirationMult ~= 1 then
 				t_insert(breakdown.ParryDebuffDuration, s_format("x %.2f ^8(buff expiration multiplier)", expirationMult))
 			end
 			t_insert(breakdown.ParryDebuffDuration, s_format("= %.2fs", output.ParryDebuffDuration))

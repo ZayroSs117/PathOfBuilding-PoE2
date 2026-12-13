@@ -21,6 +21,7 @@ local clickAllocModes = { LEFT = 1, RIGHT = 2, MIDDLE = 3 }
 local gemTooltip = LoadModule("Classes/GemTooltip")
 local guideTree = LoadModule("Classes/GuideTreeOverlay")
 local guideLinks = LoadModule("Classes/GuideTreeLinks")
+local plain = LoadModule("Modules/GuideText").plain
 local JEWEL_RADIUS_TINT_NEUTRAL = { 1, 1, 1, 0.7 }
 local JEWEL_RADIUS_TINT_PRIMARY_ONLY = { 1, 0, 0, 0.7 }
 local JEWEL_RADIUS_TINT_COMPARE_ONLY = { 0, 1, 0, 0.7 }
@@ -1713,6 +1714,49 @@ function PassiveTreeViewClass:AddNodeName(tooltip, node, build)
 	end
 end
 
+-- The allocation belongs to a weapon set. Describe the current skill and
+-- combat scenario independently of whether a headline stat changed.
+local function addDeterminationStatus(tooltip, node, build)
+	local env, output = build.calcsTab.mainEnv, build.calcsTab.mainOutput
+	if not env or not output or not node.alloc then return end
+	local french = (build.home and build.home.active) or main.menuLanguage == "fr"
+	local function tr(english, translation)
+		return french and plain(translation) or english
+	end
+	local skill = env.player.mainSkill.activeEffect.grantedEffect.name
+	local set = node.allocMode or 0
+	local active = set == 0 or set == env.weaponSet
+	tooltip:AddSeparator(14)
+	local label = set == 0 and tr("All weapon sets", "Tous les jeux d'armes")
+		or tr("Weapon set ", "Jeu d'armes ") .. set
+	tooltip:AddLine(16, "^x56DCC9" .. tr("Allocated", "Acquise") .. "   /   " .. label, "VAR BOLD")
+	if not active then
+		tooltip:AddLine(15, "^xFFC87D" .. skill .. tr(" uses weapon set ", " utilise le jeu d'armes ") .. env.weaponSet)
+		return
+	end
+	if output.VampiricBoostUptimeRatio then
+		local maxHit = env.modDB:GetCondition("WarcryMaxHit")
+		local mode = maxHit and tr("boosted hit", "coup renforcé") or tr("estimated average", "moyenne estimée")
+		tooltip:AddLine(15, "^7" .. skill .. string.format(tr("   /   +%.2f%% physical damage (%s)", "   /   +%.2f %% de dégâts physiques (%s)"), output.VampiricBoostPhysicalMore, mode))
+		local leech = data.gameConstants.VampiricStrikePhysicalAttackDamageLeechedAsLifePermyriad / 100
+		tooltip:AddLine(15, "^7" .. string.format(tr("Boosted hit   /   %g%% of physical damage leeched as life", "Coup renforcé   /   %g %% des dégâts physiques volés sous forme de vie"), leech))
+	else
+		tooltip:AddLine(15, "^7" .. tr("Vampiric Boost requires a Strike you use yourself.", "Vampiric Boost demande une attaque Strike que tu utilises toi-même."))
+	end
+	if output.ParryDebuffDuration then
+		tooltip:AddLine(15, string.format("^7Parried   /   %.2f s", output.ParryDebuffDuration))
+	else
+		tooltip:AddLine(15, "^7" .. tr("Select Parry to check the duration of Parried.", "Sélectionne Parry pour voir la durée de Parried."))
+	end
+	if env.enemy.modDB:GetCondition("Intimidated") then
+		tooltip:AddLine(15, "^x56DCC9" .. tr("Intimidate is active on the target.", "Intimidate est actif sur la cible."))
+	elseif not env.modDB:GetCondition("EnemyInPresence") then
+		tooltip:AddLine(15, "^xFFC87D" .. tr("Intimidate requires a target in your Presence.", "Intimidate demande une cible dans ta zone de Présence."))
+	else
+		tooltip:AddLine(15, "^xFFC87D" .. tr("To simulate Intimidate, check 'Have you Killed Recently?' in Configuration.", "Pour simuler Intimidate, coche 'Have you Killed Recently?' dans Configuration."))
+	end
+end
+
 ---@param tooltip Tooltip
 ---@param node Node
 ---@param build Build
@@ -2017,6 +2061,10 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 		end
 	end
 
+	if node.id == 46444 and node.name == "Weapon Mastery: Determination" then
+		addDeterminationStatus(tooltip, node, build)
+	end
+
 	-- Reminder text
 	if node.reminderText then
 		tooltip:AddSeparator(14)
@@ -2059,7 +2107,8 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 				pathOutput = calcFunc({ addNodes = pathNodes })
 			end
 		end
-		local count = build:AddStatComparesToTooltip(tooltip, calcBase, nodeOutput, realloc and "^7Reallocating this node will give you:" or node.alloc and "^7Unallocating this node will give you:" or isGranted and "^7This node is granted by an item. Removing it will give you:" or "^7Allocating this node will give you:")
+		local removeHeader = build.home and build.home.active and "^7Si tu retires ce passif" or "^7Unallocating this node will give you:"
+		local count = build:AddStatComparesToTooltip(tooltip, calcBase, nodeOutput, realloc and "^7Reallocating this node will give you:" or node.alloc and removeHeader or isGranted and "^7This node is granted by an item. Removing it will give you:" or "^7Allocating this node will give you:")
 		if pathLength > 1 and not isGranted and (#node.intuitiveLeapLikesAffecting == 0 or node.alloc) then
 			count = count + build:AddStatComparesToTooltip(tooltip, calcBase, pathOutput, node.alloc and "^7Unallocating this node and all nodes depending on it will give you:" or "^7Allocating this node and all nodes leading to it will give you:", pathLength)
 		end

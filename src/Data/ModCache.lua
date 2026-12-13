@@ -8691,9 +8691,7 @@ c["Intimidate Enemies for 4 seconds on Hit with Attacks while at maximum Enduran
 c["Intimidate Enemies on Block for 4 seconds"]={nil,"Enemies on Block for 4 seconds "}
 c["Intimidate Enemies on Block for 8 seconds"]={nil,"Enemies on Block for 8 seconds "}
 c["Intimidate Enemies on Block for 8 seconds Permanently Intimidate enemies on Block"]={nil,"Enemies on Block for 8 seconds Permanently Intimidate enemies on Block "}
-c["Intimidate enemies in your Presence on kill"]={nil,"enemies in your Presence on kill "}
-c["Intimidate enemies in your Presence on kill Parried Debuff lasts for an additional +1 second"]={nil,"enemies in your Presence on kill Parried Debuff lasts for an additional +1 second "}
-c["Intimidate enemies in your Presence on kill Parried Debuff lasts for an additional +1 second Your Strikes are Vampirically Boosted once every 6 seconds"]={nil,"enemies in your Presence on kill Parried Debuff lasts for an additional +1 second Your Strikes are Vampirically Boosted once every 6 seconds "}
+c["Intimidate enemies in your Presence on kill"]={{[1]={[1]={type="Condition",var="KilledRecently"},[2]={type="Condition",var="EnemyInPresence"},flags=0,keywordFlags=0,name="EnemyModifier",type="LIST",value={mod={[1]={type="Condition",var="Effective"},flags=0,keywordFlags=0,name="Condition:Intimidated",type="FLAG",value=true}}}},nil}
 c["Intimidate enemies when they Hit you"]={nil,"enemies when they Hit you "}
 c["Intimidate enemies when they Hit you +1000 to maximum Life"]={nil,"enemies when they Hit you +1000 to maximum Life "}
 c["Intimidate enemies when they Hit you +113 to Armour"]={nil,"enemies when they Hit you +113 to Armour "}
@@ -9252,8 +9250,7 @@ c["Other Modifiers to Movement Speed except for Sprinting do not apply Increases
 c["Overgrow allied Plants in your Presence when you use a Flask"]={nil,"Overgrow allied Plants in your Presence when you use a Flask "}
 c["Packleader"]={nil,"Packleader "}
 c["Pain Attunement"]={{[1]={flags=0,keywordFlags=0,name="Keystone",type="LIST",value="Pain Attunement"},[2]={flags=0,keywordFlags=0,name="Condition:HavePainAttunement",type="FLAG",value=true}},nil}
-c["Parried Debuff lasts for an additional +1 second"]={nil,"Parried Debuff lasts for an additional +1 second "}
-c["Parried Debuff lasts for an additional +1 second Your Strikes are Vampirically Boosted once every 6 seconds"]={nil,"Parried Debuff lasts for an additional +1 second Your Strikes are Vampirically Boosted once every 6 seconds "}
+c["Parried Debuff lasts for an additional +1 second"]={{[1]={flags=0,keywordFlags=0,name="ParryDebuffDuration",type="BASE",value=1}},nil}
 c["Parried enemies take more Spell Damage instead of more Attack Damage"]={nil,"Parried enemies take more Spell Damage instead of more Attack Damage "}
 c["Parried enemies take more Spell Damage instead of more Attack Damage 100% increased Parried Debuff Duration"]={nil,"Parried enemies take more Spell Damage instead of more Attack Damage 100% increased Parried Debuff Duration "}
 c["Parried lasts for an additional +2 second"]={nil,"Parried lasts for an additional +2 second "}
@@ -10003,10 +10000,10 @@ c["Socketed Gems are Supported by Level 20 Blasphemy"]={{[1]={[1]={slotName="{Sl
 c["Socketed Gems are Supported by Level 20 Concentrated Effect"]={nil,nil}
 c["Socketed Gems are Supported by Level 20 Elemental Proliferation"]={nil,nil}
 c["Socketed Gems are Supported by Level 20 Endurance Charge on Melee Stun"]={nil,nil}
-end)();(function()
 c["Socketed Gems are Supported by Level 20 Increased Area of Effect"]={nil,nil}
 c["Socketed Gems are Supported by Level 20 Spell Totem"]={{[1]={[1]={slotName="{SlotName}",type="SocketedIn"},flags=0,keywordFlags=0,name="ExtraSupport",type="LIST",value={level=20,skillId="SummonMetaTotemSpellTotemPlayer"}}},nil}
 c["Socketed Gems are Supported by Level 20 Trinity"]={{[1]={[1]={slotName="{SlotName}",type="SocketedIn"},flags=0,keywordFlags=0,name="ExtraSupport",type="LIST",value={level=20,skillId="TrinityPlayer"}}},nil}
+end)();(function()
 c["Socketed Gems are Supported by Level 20 Vile Toxins"]={nil,nil}
 c["Socketed Gems are Supported by Level 22 Blasphemy"]={{[1]={[1]={slotName="{SlotName}",type="SocketedIn"},flags=0,keywordFlags=0,name="ExtraSupport",type="LIST",value={level=22,skillId="BlasphemyPlayer"}}},nil}
 c["Socketed Gems are Supported by Level 25 Added Chaos Damage"]={nil,nil}
@@ -10672,7 +10669,7 @@ c["Your Skills treat Electrocuted targets as though also Frozen Can Consume Elec
 c["Your Spells are disabled"]={{[1]={[1]={skillType=2,type="SkillType"},flags=0,keywordFlags=0,name="DisableSkill",type="FLAG",value=true}},nil}
 c["Your Spells have Culling Strike"]={{[1]={flags=2,keywordFlags=0,name="CanCull",type="FLAG",value=1}},nil}
 c["Your Strikes are Holyflame Boosted once every 8 seconds"]={nil,"Your Strikes are Holyflame Boosted once every 8 seconds "}
-c["Your Strikes are Vampirically Boosted once every 6 seconds"]={nil,"Your Strikes are Vampirically Boosted once every 6 seconds "}
+c["Your Strikes are Vampirically Boosted once every 6 seconds"]={{[1]={[1]={skillType=21,type="SkillType"},flags=0,keywordFlags=0,name="VampiricBoostInterval",type="MAX",value=6}},nil}
 c["Your Totem Limit is doubled"]={{[1]={[1]={globalLimit=100,globalLimitKey="ActiveTotemLimitDoubledLimit",type="Multiplier",var="ActiveTotemLimitDoubled"},flags=0,keywordFlags=0,name="ActiveTotemLimit",type="MORE",value=100},[2]={flags=0,keywordFlags=0,name="Multiplier:ActiveTotemLimitDoubled",type="OVERRIDE",value=1}},nil}
 c["Your Totems Ignite Enemies within a radius of 2 metres as though dealing Base Fire Damage equal to 180% of their maximum Life"]={nil,"Your Totems Ignite Enemies within a radius of 2 metres as though dealing Base Fire Damage equal to 180% of their maximum Life "}
 c["Your Totems apply Ravenous on Hit for 8 seconds"]={nil,"Your Totems apply Ravenous on Hit for 8 seconds "}

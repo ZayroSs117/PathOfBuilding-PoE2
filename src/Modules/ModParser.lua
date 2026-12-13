@@ -2753,6 +2753,18 @@ local specialModList = {
 	["exerted attacks have (%d+)%% chance to deal double damage"] = function(num) return { mod("ExertDoubleDamageChance", "BASE", num, nil, ModFlag.Attack, 0) } end,
 	-- Empowered Attacks
 	["empowered attacks deal (%d+)%% increased damage"] = function(num) return { mod("EmpoweredIncrease", "INC", num, nil, ModFlag.Attack, 0, { type = "Condition", var = "Empowered"}) } end,
+	-- Weapon Mastery: Determination. Killed Recently covers Intimidate's
+	-- default four seconds. Use the existing enemy state so it cannot stack.
+	["intimidate enemies in your presence on kill"] = {
+		mod("EnemyModifier", "LIST", { mod = flag("Condition:Intimidated", { type = "Condition", var = "Effective" }) },
+			{ type = "Condition", var = "KilledRecently" }, { type = "Condition", var = "EnemyInPresence" }),
+	},
+	["parried debuff lasts for an additional %+(%d+) seconds?"] = function(num) return {
+		mod("ParryDebuffDuration", "BASE", num),
+	} end,
+	["your strikes are vampirically boosted once every (%d+) seconds?"] = function(num) return {
+		mod("VampiricBoostInterval", "MAX", num, { type = "SkillType", skillType = SkillType.Strike }),
+	} end,
 	-- Ancestrally Boosted
 	["ancestrally boosted attacks deal (%d+)%% increased damage"] = function(num) return { mod("AncestralBoostDamage", "INC", num, nil, ModFlag.Attack, 0) } end,
 	["(%d+)%% increased area of effect of ancestrally boosted attacks"] = function(num) return { mod("AncestralBoostAreaOfEffect", "INC", num, nil, ModFlag.Attack, 0) } end,

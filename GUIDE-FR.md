@@ -60,6 +60,16 @@ Pour le Duelliste **Master at Arms**, la [note de campagne de Ronarray](https://
 
 **Auto** suit ton niveau. Pour explorer la suite, passe de **23–46** à **46–65**, puis à **Early Endgame**. La variante **Endgame** affiche Pinpoint dans l’export consulté. Le suivi distingue cette variante de la campagne. En cas d’indisponibilité du lecteur, la mention **Guide intégré** ou **En cache** indique l’origine des données.
 
+### Vérifier Weapon Mastery: Determination
+
+Dans **Passifs → Ascendance → Avec mon perso**, survole **Determination**. La ligne **Acquise** indique le jeu d’armes. Ce choix gratuit ne consomme aucun point de spécialisation. Les chiffres rouges sous **Si tu retires ce passif** indiquent ce que tu perdrais.
+
+- **Vampiric Boost** renforce une frappe de type **Strike** toutes les 6 secondes. Le coup renforcé inflige 30 % de dégâts physiques en plus et vole 30 % des dégâts physiques sous forme de vie, avant les limites du vol de vie. [Détail de l’effet sur PoE2DB](https://poe2db.tw/us/Vampirically_Boosted).
+- **Parried** dure une seconde de plus. Dans **PoB avancé**, sélectionne **Parry** pour vérifier la durée. Sans autre modificateur, elle passe de 2 à 3 secondes.
+- **Intimidate** se déclenche après une élimination sur les ennemis dans ta zone de Présence. Pour simuler ce cas, coche **Have you Killed Recently?** dans **Configuration** et vérifie la distance à la cible. Laisse la case décochée pour un boss seul sans élimination récente.
+
+Dans **Configuration → Boosted calc mode**, garde **Average** pour une estimation sur la durée. PoB suppose que tu répètes la compétence à sa vitesse d’attaque, y compris pendant la canalisation de **Cyclone**. **Max Hit** simule un coup renforcé isolé. Dans **Calcs**, survole **Vampiric Boost** pour voir le calcul.
+
 ## Vérifier les points et les récompenses de quête
 
 Dans **Passifs**, ouvre **Mes points** au-dessus de la liste de gauche. Si un solde est déjà affiché, clique dessus. Les récompenses de quête gratuites apparaissent à part. Par exemple, avec 33 passifs investis et 4 récompenses, le jeu peut envoyer 37 entrées. Le compteur du guide indique combien des 33 passifs appartiennent à l’étape choisie.
