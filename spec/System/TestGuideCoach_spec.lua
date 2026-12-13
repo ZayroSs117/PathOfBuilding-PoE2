@@ -94,6 +94,79 @@ describe("Guide coach", function()
 		assert.matches("place libre", coach.answer(report, "Quoi ajouter à Charged Slash ?"))
 	end)
 
+	it("identifies the one spare support on a full Bloodied Blade without changing the report counts", function()
+		local variant = { skills = {
+			{ name = "Bloodied Blade", supports = { "Defensive Stance", "Rapid Attacks I", "Ancestral Advantage" } },
+		} }
+		local blade = equipped("Bloodied Blade", { "Rapid Attacks I", "Defensive Stance", "Rage I" }, 7)
+		blade.sockets = { { }, { }, { } }
+		local character = { level = 27, skills = { blade } }
+		local report = coach.compare(build, variant, character)
+		local row = report.rows[4]
+		assert.equals("Rage I", row.replaceName)
+		assert.equals("missing", row.status)
+		assert.equals(3, row.tier)
+		assert.equals(3, report.matched)
+		assert.equals(1, report.missingSupports)
+		assert.equals(row.action, report.nextStep)
+		assert.matches("Sur Bloodied Blade, remplace Rage I par Ancestral Advantage", row.action, 1, true)
+		assert.matches("niv. 3", coach.answer(report, "Ancestral Advantage ?"), 1, true)
+		blade.sockets[4] = { }
+		row = coach.compare(build, variant, character).rows[4]
+		assert.is_nil(row.replaceName)
+		assert.matches("Ajoute", row.action)
+	end)
+
+	it("reserves the extra support for a later requested move and never discards it", function()
+		local variant = { skills = {
+			{ name = "Bloodied Blade", supports = { "Defensive Stance", "Ancestral Advantage" } },
+			{ name = "Charged Slash", supports = { "Rage I" } },
+		} }
+		local blade = equipped("Bloodied Blade", { "Rage I", "Defensive Stance" }, 7)
+		blade.sockets = { { }, { } }
+		local character = { level = 27, skills = { blade, equipped("Charged Slash", { }, 7) } }
+		local report = coach.compare(build, variant, character)
+		assert.is_nil(report.rows[3].replaceName)
+		assert.matches("place libre", report.rows[3].action)
+		assert.equals("misplaced", report.rows[5].status)
+		assert.matches("Déplace Rage I de Bloodied Blade vers Charged Slash", report.rows[5].action, 1, true)
+	end)
+
+	it("keeps the existing source when the replacement is already on another skill", function()
+		local variant = { skills = {
+			{ name = "Bloodied Blade", supports = { "Defensive Stance", "Ancestral Advantage" } },
+		} }
+		local blade = equipped("Bloodied Blade", { "Rage I", "Defensive Stance" }, 7)
+		blade.sockets = { { }, { } }
+		local report = coach.compare(build, variant, { level = 27, skills = {
+			blade, equipped("Gladiator's Prowess", { "Ancestral Advantage" }, 7),
+		} })
+		assert.equals("Rage I", report.rows[3].replaceName)
+		assert.equals("misplaced", report.rows[3].status)
+		assert.matches("Gladiator's Prowess", report.rows[3].action, 1, true)
+		assert.not_matches("brute", report.rows[3].action)
+	end)
+
+	it("avoids guessing about unknown, duplicate, higher-rank or ambiguous links", function()
+		for _, pair in ipairs({
+			{ { "Rapid Attacks I", "Rapid Attacks I" }, { "Rapid Attacks I", "Ancestral Advantage" } },
+			{ { "Rapid Attacks I", "Rage I" }, { "Rapid Attacks I", "Rapid Attacks I" } },
+			{ { "Rapid Attacks I", "Unknown Support" }, { "Rapid Attacks I", "Ancestral Advantage" } },
+			{ { "Rapid Attacks I", "Rage II" }, { "Rapid Attacks I", "Rage I" } },
+			{ { "Rapid Attacks II", "Rage I" }, { "Rapid Attacks I", "Ancestral Advantage" } },
+			{ { "Frantic Rapid Attacks", "Rage I" }, { "Rapid Attacks II", "Rage I" } },
+			{ { "Rapid Attacks I", "Rage I" }, { "Defensive Stance", "Ancestral Advantage" } },
+		}) do
+			local blade = equipped("Bloodied Blade", pair[1], 7)
+			blade.sockets = { { }, { } }
+			local variant = { skills = { { name = "Bloodied Blade", supports = pair[2] } } }
+			local report = coach.compare(build, variant, { level = 27, skills = { blade } })
+			for _, row in ipairs(report.rows) do
+				assert.is_nil(row.replaceName, row.action)
+			end
+		end
+	end)
+
 	it("counts socketed active skills separately and preserves supports on the meta gem", function()
 		local variant = { skills = {
 			{ name = "Projected Mirage", supports = { "Rapid Attacks I", "Lightning Attunement" } },

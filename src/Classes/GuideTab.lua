@@ -7,6 +7,7 @@ local passives = LoadModule("Modules/GuidePassives")
 local ascendancy = LoadModule("Modules/GuideAscendancy")
 local gemArt = LoadModule("Modules/GuideGemArt")
 local gemTooltip = LoadModule("Modules/GuideGemTooltip")
+local gemPlan = LoadModule("Modules/GuideGemPlan")
 local ui = main.ui
 local utf8 = require("lua-utf8")
 local json = require("dkjson")
@@ -139,6 +140,18 @@ function GuideTab:GuideTab(build)
 		self:InvalidateReport()
 	end, "Automatique suit le niveau du personnage. Sélectionne une étape pour la préparer.")
 	controls.stage.enableDroppedWidth = true
+	controls.stage.ignoreClosedWheel = true
+	button("previewGems", "Préparer", function()
+		if not self.gemPlan or not self.gemPlan.future then return end
+		self.previewGems = not self.previewGems
+		self.wornOnly = false
+		controls.stage.dropped = false
+		controls.gemScroll:SetOffset(0)
+		self.gemCard, self.gemHover = nil, nil
+	end)
+	controls.previewGems.tooltipText = "Compare les gemmes du palier suivant sans modifier le palier suivi ni l'arbre."
+	button("gemSteps", guideText.plain("Détails"), function() self:OpenGemSteps() end)
+	controls.previewGems.shown, controls.gemSteps.shown = false, false
 	button("filter", "Actions", function()
 		self.onlyChanges = not self.onlyChanges
 		controls.filter.locked = self.onlyChanges
@@ -199,6 +212,7 @@ end
 
 function GuideTab:InvalidateReport()
 	self.report = nil
+	self.gemPlan, self.previewGems = nil, false
 	self.gemCard, self.gemHover = nil, nil
 	self.route = nil
 	self.ascendancy = nil
@@ -469,12 +483,19 @@ function GuideTab:Update()
 		and self.variant == variant and self.report.level == level then return end
 	local resetScroll = not self.report or self.variant ~= variant or self.snapshot ~= snapshot or self.currentSpec ~= self.build.spec
 	local offset = self.controls.pathScroll.offset
+	if self.variant ~= variant or self.refreshIdentity ~= (refresh and refresh.id) then
+		self.previewGems = false
+		self.controls.gemScroll:SetOffset(0)
+	end
 	self.variant = variant
 	self.snapshot = snapshot
 	self.currentSpec = self.build.spec
 	self.refreshIdentity = refresh and refresh.id
 	self.revision = self.build.outputRevision
 	self.report = coach.compare(self.build, variant, snapshot)
+	self.gemPlan = gemPlan.build(self)
+	self.report.gemAdvice = self.gemPlan.answer
+	if not self.gemPlan.future then self.previewGems = false end
 	self.ascendancy = ascendancy.calculate(self.build, self.guide, variant, snapshot)
 	if self.showAscendancy and not self.ascendancy then
 		self.showAscendancy = false
@@ -529,7 +550,8 @@ function GuideTab:Ask(question)
 	local askAscendancy = q:find("ascend") or q:find("ascension") or q:find("master at arms") or q:find("manifold master")
 		or self.showPath and self.showAscendancy and q:find("point") and not q:find("passif")
 	local askTree = askAscendancy or passives.matches(question)
-	local fallback = askAscendancy and ascendancy.answer(self.ascendancy) or askTree and passives.answer(self, q) or coach.answer(self.report, question)
+	local fallback = askAscendancy and ascendancy.answer(self.ascendancy) or askTree and passives.answer(self, q)
+		or gemPlan.matches(q, self.gemPlan) and self.gemPlan.answer or coach.answer(self.report, question)
 	local history = copyTable(self.history)
 	self:Message(question, true)
 	if not self.model or askTree then
@@ -608,6 +630,7 @@ function GuideTab:Layout(viewPort)
 	self.width, self.height = viewPort.width, viewPort.height
 	local controls = self.controls
 	controls.worn.shown, controls.wornScroll.shown = false, false
+	controls.previewGems.shown, controls.gemSteps.shown = false, false
 	local width = self.width - 32
 	local compact = width < 820
 	local narrow = width < 665
@@ -732,11 +755,11 @@ local function equippedRows(report)
 	return rows
 end
 
-function GuideTab:DrawGems(wornPane)
+function GuideTab:DrawGems(wornPane, preview)
 	local pane = wornPane or self.gemPane
 	local x, y = self.x + pane.x, self.y + pane.y
 	local width = pane.w
-	local report = self.report
+	local report = preview or self.report
 	fill(ui.panel, x, y, width, pane.h)
 	if not report then
 		text(x + 16, y + 49, 17, ui.muted, self.guide and "Lecture du personnage en cours…" or "En attente des gemmes du guide", width - 32)
@@ -756,7 +779,7 @@ function GuideTab:DrawGems(wornPane)
 		rows = equippedRows(report)
 	else
 		for _, row in ipairs(report.rows) do
-			if not self.onlyChanges or row.status ~= "matched" then table.insert(rows, row) end
+			if not self.onlyChanges or row.status ~= "matched" or row.suggestion then table.insert(rows, row) end
 		end
 	end
 	local scroll = wornPane and self.controls.wornScroll or self.controls.gemScroll
@@ -784,15 +807,106 @@ function GuideTab:DrawGems(wornPane)
 			end
 			local left = row.support and 30 or 14
 			local state = wornPane and { "", ui.muted } or statuses[row.status] or statuses.unknown
+			if not wornPane and row.suggestion then state = { "Améliorable", "^xAFC5FF" } end
 			row.iconSource = gemArt.draw(row, self.icons, left - 3, top + 6, 44)
 			local statusWidth = DrawStringWidth(15, "VAR BOLD", guideText.plain(state[1]))
 			text(left + 46, top + 7, 18, ui.text, row.name, contentW - left - 62 - statusWidth, not row.support)
 			text(contentW - 6, top + 9, 15, state[2], state[1], nil, true, "RIGHT_X")
 			local detail = not wornPane and row.support and (row.skill.."  ·  "..row.detail) or row.detail
+			if not wornPane and row.suggestion then
+				detail = "Niv. "..row.currentLevel.." → "..row.maxLevel.."  ·  Gemme "..row.kind.." brute niv. "..row.maxLevel
+			elseif not wornPane and row.replaceName then
+				detail = row.skill.."  ·  Remplace "..row.replaceName.."  ·  "..row.detail
+			end
 			text(left + 46, top + 32, 15, ui.muted, detail, contentW - left - 52)
 		end
 	end
 	SetViewport()
+end
+
+function GuideTab:OpenGemSteps()
+	if not self.gemPlan then return end
+	local lines = wrap(self.gemPlan.answer, math.min(620, main.screenW - 70))
+	main:OpenMessagePopup("Progression des gemmes", guideText.plain(table.concat(lines, "\n")))
+end
+
+local function stageName(name)
+	return (name:gsub("^Lvl ", "Niv. "))
+end
+
+-- This strip is outside both scroll areas. The preview only swaps the list
+-- on the right, never the active guide or the character's equipped gems.
+function GuideTab:DrawGemSteps(plan, split, left, right, height)
+	local x, y, width = self.x, self.y, self.width
+	local short = height < 120
+	local accent, gold = ui.accent, "^xFFD179"
+	local details, preview = self.controls.gemSteps, self.controls.previewGems
+	fill(ui.panel, x, y, left, height)
+	fill(accent, x, y, 4, height)
+	if split then
+		fill(ui.panel, x + right, y, width - right, height)
+		fill(gold, x + right, y, 4, height)
+	end
+	local icon = not short and left >= 435 and plan.first
+	if icon then gemArt.draw(icon, self.icons, x + 15, y + 39, 43) end
+	local pad = icon and 68 or 16
+	local title = self.variant == self.autoVariant and "Maintenant" or "Palier choisi"
+	if short then
+		text(x + 14, y + 12, 17, accent, plan.title, left - 126, true)
+	else
+		text(x + 16, y + 12, 16, accent, title.."   /   "..stageName(plan.stage), left - 124, true)
+		text(x + pad, y + 37, 19, ui.text, plan.title, left - pad - 12, true)
+		text(x + pad, y + 63, 15, ui.muted, plan.detail, left - pad - 12)
+		if plan.second then
+			local row = plan.second
+			local tier = row.tier and ("   ·   Soutien brut niv. "..row.tier) or ""
+			text(x + 16, y + 94, 15, gold, row.skill.."   /   "..row.replaceName.." → "..row.name..tier, left - 26, true)
+		elseif plan.switch and plan.switch.ready then
+			text(x + 16, y + 94, 15, accent, "Prérequis de Cyclone repérés", left - 26, true)
+		end
+	end
+	place(details, left - 100, 7, 86, 26)
+	local future = plan.future
+	local nextLabel = future and stageName(future.variant) or "Dernier palier"
+	if plan.focus then nextLabel = nextLabel.."   /   "..plan.focus.name end
+	local checkCurrent = plan.switch and plan.focus ~= plan.switch.gem
+	if checkCurrent then nextLabel = "Cyclone   /   Prérequis" end
+	if short then
+		text(x + right + 14, y + (split and 12 or 47), 16, gold, nextLabel, width - right - 148, true)
+		if height >= 92 then
+			local line = plan.switch and plan.switch.message or plan.links or plan.detail
+			text(x + right + 14, y + (split and 44 or 73), 15, ui.muted, line, width - right - 25)
+			if split then text(x + 14, y + 44, 15, ui.muted, plan.detail, left - 25) end
+		end
+	else
+		local start = x + right + 16
+		local available = width - right - 32
+		text(start, y + 12, 16, gold, (future and not checkCurrent and "À préparer   /   " or "")..nextLabel, available - 130, true)
+		local lead = plan.switch or plan.focus
+		if lead then
+			gemArt.draw(plan.switch and plan.switch.gem or plan.focus, self.icons, start, y + 40, 42)
+			local line = plan.switch and plan.switch.message or plan.links ~= "" and plan.links or "Aucun soutien précisé"
+			text(start + 54, y + 42, 16, ui.text, line, available - 56, true)
+			if plan.switch then
+				local offset = start + 54
+				for _, item in ipairs(plan.switch.checks) do
+					local label = (item.ok and "+ " or "? ")..item.name
+					local size = available < 590 and 14 or 16
+					text(offset, y + 67, size, item.ok and accent or gold, label, math.max(0, start + available - offset), true)
+					offset = offset + DrawStringWidth(size, "VAR BOLD", label) + 18
+				end
+				local slots = plan.switch.slots and ("Cyclone   /   "..plan.switch.slots.." emplacements    ·    ") or ""
+				text(start, y + 95, 15, ui.muted, slots.."+ Équipé    ·    ? À vérifier en jeu ou dans ton coffre", available)
+			else
+				text(start + 54, y + 68, 15, ui.muted, "L’aperçu conserve ton palier et tes passifs.", available - 56)
+			end
+		else
+			text(start, y + 49, 16, ui.muted, "Aucune étape suivante indiquée par le guide.", available)
+		end
+	end
+	preview.label = self.previewGems and "Retour" or "Voir la suite"
+	preview.locked = self.previewGems
+	place(preview, width - 126, split and 7 or 41, 112, 26, future ~= nil)
 end
 
 -- A compact list next to the read-only tree, or two gem lists side by side.
@@ -806,10 +920,14 @@ function GuideTab:DrawHomePanel(view, events, path)
 	local split = not path and w >= 870
 	local width = split and math.floor(w * 0.39) or w
 	local right = split and width + 12 or 0
+	local plan = not path and self.gemPlan
+	local gap = plan and (split and h >= 415 and 134 or h >= 325 and 106 or 80) or 0
+	local preview = plan and self.previewGems and plan.future
 	local worn = not path and (split or self.wornOnly)
 	local target = not path and (split or not self.wornOnly)
-	local pane = { x = right, y = 0, w = w - right, h = h, shown = true }
+	local pane = { x = right, y = gap, w = w - right, h = h - gap, shown = true }
 	self.gemPane = pane
+	if plan then self:DrawGemSteps(plan, split, width, right, gap - 10) end
 	if path then
 		local hasAsc = self.ascendancy ~= nil
 		place(c.path, 12, 11, 74, 26, hasAsc)
@@ -821,24 +939,24 @@ function GuideTab:DrawHomePanel(view, events, path)
 		c.priority.label = self.notesFirst and "Note" or "Liste"
 		place(c.pathScroll, w - 14, 88, 13, h - 94)
 	elseif target then
-		place(c.stage, right + 14, 11, math.min(232, pane.w - (split and 135 or 250)), 26)
+		place(c.stage, right + 14, gap + 11, math.min(232, pane.w - (split and 135 or 250)), 26, not preview)
 		c.stage.enabled = self.guide ~= nil
 		local auto = self.autoVariant and "Auto / "..guideText.plain(self.autoVariant.name) or "Automatique"
 		if c.stage.list[1] and c.stage.list[1].label ~= auto then
 			c.stage.list[1].label = auto
 			c.stage:CheckDroppedWidth(true)
 		end
-		place(c.filter, w - 110, 11, 94, 26)
-		place(c.gemScroll, w - 14, 88, 13, h - 94)
+		place(c.filter, w - 110, gap + 11, 94, 26)
+		place(c.gemScroll, w - 14, gap + 88, 13, pane.h - 94)
 	end
 	if not path and not split then
-		place(c.worn, w - (target and 228 or 132), 11, 112, 26)
+		place(c.worn, w - (target and 228 or 132), gap + 11, 112, 26)
 		c.worn.label = target and "Mes gemmes" or "Guide"
 	end
-	if worn then place(c.wornScroll, width - 14, 88, 13, h - 94) end
+	if worn then place(c.wornScroll, width - 14, gap + 88, 13, pane.h - 94) end
 	local mx, my = GetCursorPos()
 	local click
-	if mx >= view.x and mx < view.x + w and my >= view.y and my < view.y + h and not c.stage.dropped then
+	if mx >= view.x and mx < view.x + w and my >= view.y + gap and my < view.y + h and not c.stage.dropped then
 		for _, event in ipairs(events) do
 			if event.type == "KeyDown" then
 				if event.key == "WHEELDOWN" or event.key == "WHEELUP" then
@@ -846,7 +964,7 @@ function GuideTab:DrawHomePanel(view, events, path)
 					if path or not gemTooltip.scroll(self, event.key == "WHEELDOWN") then
 						scroll:Scroll(event.key == "WHEELDOWN" and 1 or -1)
 					end
-				elseif event.key == "LEFTBUTTON" and my >= view.y + 88 then click = true end
+				elseif event.key == "LEFTBUTTON" and my >= view.y + gap + 88 then click = true end
 			end
 		end
 	end
@@ -856,18 +974,24 @@ function GuideTab:DrawHomePanel(view, events, path)
 		if self.showAscendancy then ascendancy.draw(self, fill, text) else passives.draw(self, fill, text) end
 		if not self.ascendancy then text(view.x + 15, view.y + 14, 19, ui.text, "À suivre", w - (c.priority.shown and 226 or 152), true) end
 	elseif target then
-		self:DrawGems()
-		if split then text(view.x + right + 256, view.y + 15, 17, ui.text, "Guide", pane.w - 380, true) end
+		self:DrawGems(nil, preview)
+		if preview then
+			text(view.x + right + 16, view.y + gap + 15, 17, amber, "Aperçu   /   "..stageName(preview.variant), pane.w - (split and 136 or 249), true)
+		elseif split then
+			text(view.x + right + 256, view.y + gap + 15, 17, ui.text, "Guide", pane.w - 380, true)
+		end
 	end
 	if worn then
-		self:DrawGems({ x = 0, y = 0, w = width, h = h })
-		text(view.x + 16, view.y + 14, 19, ui.text, "Mes gemmes", width - 150, true)
+		self:DrawGems({ x = 0, y = gap, w = width, h = pane.h })
+		text(view.x + 16, view.y + gap + 14, 19, ui.text, "Mes gemmes", width - 150, true)
 	end
 	if click and self.hoveredPassive then self:OpenGuideTree(self.hoveredPassive) end
 	if click and self.hoveredRow then
 		local row = self.hoveredRow
-		local lines = wrap(row.action..(row.suggestion and (" "..row.suggestion) or ""), math.min(565, main.screenW - 70))
-		main:OpenMessagePopup(guideText.plain(row.name), guideText.plain(table.concat(lines, "\n")))
+		local prefix = preview and "Pour le prochain palier uniquement.\n" or ""
+		local lines = wrap(prefix..row.action..(row.suggestion and (" "..row.suggestion) or ""), math.min(565, main.screenW - 70))
+		local title = preview and ("Aperçu "..stageName(preview.variant).."   /   "..row.name) or row.name
+		main:OpenMessagePopup(guideText.plain(title), guideText.plain(table.concat(lines, "\n")))
 	end
 	SetDrawColor(1, 1, 1)
 	self:DrawControls(view)

@@ -184,6 +184,10 @@ local function supportRow(data, skill, guideName, current)
 	return row
 end
 
+local function supportSource(row)
+	return row.tier and (" Utilise une gemme de soutien brute niv. "..row.tier..".") or " Vérifie sa source dans le guide."
+end
+
 local function completeSupport(row, current, groups)
 	-- Reserve all correct links before suggesting moves from another skill.
 	for _, group in ipairs(groups) do
@@ -214,10 +218,39 @@ local function completeSupport(row, current, groups)
 			end
 		end
 	end
-	if row.tier then
-		row.action = row.action.." Utilise une gemme de soutien brute niv. "..row.tier.."."
-	else
-		row.action = row.action.." Vérifie sa source dans le guide."
+	row.action = row.action..supportSource(row)
+end
+
+-- Only name a swap for a single unambiguous difference. All links, including
+-- moves to other skills, must already have been reserved before this check.
+local function spareSupport(data, target, groups, targets)
+	local current = target.current
+	if not current or not current.slots or current.slots ~= current.occupied
+		or #current.supports ~= current.slots or #target.supports ~= current.slots then return end
+	for _, group in ipairs(groups) do
+		if group ~= current and group.key == current.key then return end
+	end
+	for _, other in ipairs(targets) do
+		if other ~= target and key(other.skill.name) == current.key then return end
+	end
+	local wanted, missing = { }
+	for _, row in ipairs(target.supports) do
+		local info = gemInfo(data, row.name, true)
+		if not info or not info.gemFamily or wanted[info.gemFamily] then return end
+		wanted[info.gemFamily] = true
+		if row.status ~= "matched" then
+			if missing or (row.status ~= "missing" and row.status ~= "misplaced") then return end
+			missing = row
+		end
+	end
+	if not missing then return end
+	-- Every other requested support has a distinct exact match. Protect the
+	-- same family even when its higher rank has a completely different name.
+	for _, support in ipairs(current.supports) do
+		if not support.used then
+			local info = gemInfo(data, support.name, true)
+			if info and info.gemFamily and not wanted[info.gemFamily] then return support.name end
+		end
 	end
 end
 
@@ -261,11 +294,26 @@ function coach.compare(build, variant, character)
 				if not current then
 					row.action = "Équipe d'abord "..row.skill..". "..row.action
 					row.deferred = true
-				elseif current.slots and current.slots > 0 and current.occupied >= current.slots and not row.currentName then
-					row.action = "Il faut d'abord une place libre sur "..row.skill..". "..row.action
 				end
 			end
 			addRow(report, row)
+		end
+	end
+	for _, target in ipairs(targets) do
+		local current = target.current
+		if current and current.slots and current.slots > 0 and current.occupied >= current.slots then
+			local spare = spareSupport(build.data, target, groups, targets)
+			for _, row in ipairs(target.supports) do
+				if row.status == "missing" or row.status == "misplaced" then
+					if spare then
+						row.replaceName = spare
+						row.action = "Sur "..row.skill..", remplace "..spare.." par "..row.name.."."
+							..(row.status == "misplaced" and (" "..row.action) or supportSource(row))
+					else
+						row.action = "Il faut d'abord une place libre sur "..row.skill..". "..row.action
+					end
+				end
+			end
 		end
 	end
 	report.total = #report.rows
