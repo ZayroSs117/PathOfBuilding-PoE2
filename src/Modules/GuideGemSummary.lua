@@ -1,0 +1,45 @@
+-- Short explanations for the Duelist's guide. Numerical effects, levels and
+-- requirements below these notes always come from the character or PoB.
+local notes = {
+	["Bloodied Blade"] = "Tu avances en donnant deux coups. Sur une cible parée, tu déclenches une explosion qui provoque un saignement.",
+	["Charged Slash"] = "Tu frappes devant toi. En Ready Stance, le coup devient une attaque tournoyante qui lance des projectiles électriques.",
+	["Shroud"] = "Tu fonces dans la direction choisie et deviens furtif. Ton ombre aveugle les ennemis restés derrière toi.",
+	["Haemorrhage"] = "Tu accélères les dégâts du saignement de ta cible. En Ready Stance, tu passes directement au dernier coup.",
+	["Cyclone"] = "Maintiens la compétence pour avancer en tournant et toucher les ennemis autour de toi.",
+	["Intimidate"] = "Ton cri intimide les ennemis proches. Tes prochaines attaques de mêlée déclenchent une onde de choc quand elles touchent.",
+	["Herald of Ash"] = "Si une attaque tue avec assez de dégâts en excès, la cible explose et embrase les ennemis proches.",
+	["Herald of Blood"] = "Renforce tes saignements. Tuer une cible qui a subi une perte de sang peut provoquer une explosion physique.",
+	["Sword Slash"] = "Tu frappes à l’épée. Ta posture détermine si le coup projette une onde de choc, une vague de sang ou un disque de sable.",
+	["Parry"] = "Une parade réussie bloque le coup et rend l’ennemi brièvement plus vulnérable à tes attaques.",
+	["Engage"] = "Tu repousses la cible. Si elle est parée, tu déclenches une explosion et gagnes une charge de frénésie.",
+	["Blade Conduit"] = "Une nova de foudre frappe autour de toi et laisse une zone de sol électrisé.",
+	["Echoing Strikes"] = "Tu consommes tes charges de frénésie pour que des doubles répètent ta prochaine frappe à d’autres endroits.",
+	["Gladiator's Prowess"] = "Tu frappes autour de toi avec tes deux épées. Une cible parée déclenche une explosion qui provoque un saignement.",
+	["Attrition"] = "Tes coups deviennent plus puissants pendant un combat prolongé contre un rare ou un unique. Tu finis par obtenir Culling Strike contre lui.",
+	["Blood Rage"] = "Convertit toute ta Rage en charges de frénésie.",
+	["Trinity"] = "L’élément dominant de chaque coup augmente ton affinité correspondante et renforce tes dégâts élémentaires.",
+	["Rapid Attacks I"] = "La compétence liée attaque plus vite.",
+	["Frantic Rapid Attacks"] = "La compétence liée attaque plus vite, mais chaque coup inflige moins de dégâts.",
+	["Defensive Stance"] = "Tu gagnes une protection temporaire (Guard) quand la compétence liée te fait entrer en Ready Stance.",
+	["Rage I"] = "Tu gagnes de la Rage quand la compétence liée touche un ennemi en mêlée.",
+	["Rage III"] = "Tu gagnes de la Rage au contact. La compétence liée attaque plus vite tant que ta Rage n’est pas au maximum.",
+	["Ancestral Advantage"] = "Quand la compétence consomme une parade, ta prochaine frappe ou attaque de zone de type Slam profite d’un renfort ancestral.",
+	["Tireless"] = "Une attaque renforcée a une chance de ne pas consommer une utilisation du renforcement.",
+	["Lightning Attunement"] = "La compétence gagne des dégâts de foudre, mais inflige moins de dégâts de froid et de feu.",
+	["Elemental Armament I"] = "Augmente les dégâts élémentaires des coups de l’attaque liée.",
+	["Magnified Area I"] = "Agrandit la zone d’effet de la compétence liée.",
+	["Concentrated Area"] = "Réduit la zone d’effet et augmente les dégâts de zone.",
+	["Brutality I"] = "Augmente les dégâts physiques. La compétence ne peut plus infliger les autres types de dégâts.",
+	["Ancestral Call I"] = "Tes frappes bénéficient périodiquement d’un renfort ancestral.",
+	["Burgeon I"] = "Plus tu maintiens la canalisation, plus la compétence inflige de dégâts.",
+	["Close Combat I"] = "Tes coups infligent davantage de dégâts aux cibles proches de toi.",
+	["Charge Profusion I"] = "Quand la compétence génère une charge, elle peut en produire une de plus.",
+	["Charge Profusion II"] = "La compétence peut générer une charge supplémentaire et une autre de type aléatoire.",
+	["Execute II"] = "Les coups infligent plus de dégâts aux ennemis qui ont peu de vie.",
+	["Clarity II"] = "Tu régénères ton mana plus vite tant que le bonus lié est actif.",
+	["Living Lightning"] = "Les coups qui infligent des dégâts de foudre peuvent invoquer des éclairs vivants. Le guide ne précise pas le rang.",
+}
+for _, family in ipairs({ "Rapid Attacks", "Rage", "Magnified Area", "Elemental Armament", "Ancestral Call", "Burgeon", "Close Combat" }) do
+	notes[family.." II"] = notes[family.." I"]
+end
+return notes

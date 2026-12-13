@@ -29,14 +29,31 @@
         if (!tab.disabled) tab.click();
         return null;
     }
+    // Record existing socket images only. The companion matches these paths
+    // to the thumbnails delivered while rendering the public guide.
+    const icons = [];
+    function recordIcon(slug, img) {
+        const url = img?.currentSrc || img?.src;
+        if (icons.length < 64 && /^[a-z0-9-]{1,96}$/.test(slug) && url?.length < 360 &&
+            url.startsWith("https://cdn.mobalytics.gg/")) icons.push({ slug, url });
+    }
     const skills = Array.from(panel.querySelectorAll("[data-socket-skill-slug]"), row => {
         const lines = row.innerText.split(/\n+/).map(line => line.trim()).filter(Boolean);
         const level = lines.find(line => /^Level \d+$/.test(line));
+        const slug = row.dataset.socketSkillSlug;
+        const skillIcon = Array.from(row.querySelectorAll("img"))
+            .find(img => !img.closest("[data-socket-gem-slug]") && img.src.includes("/SkillIcons/"));
+        recordIcon(slug, skillIcon);
         return {
+            slug,
             name: lines.find(line => !/^\d+$/.test(line)),
             level: level ? Number(level.slice(6)) : undefined,
             supports: Array.from(row.querySelectorAll("[data-socket-gem-slug]"),
-                gem => gem.getAttribute("data-socket-gem-slug"))
+                gem => {
+                    const support = gem.dataset.socketGemSlug;
+                    recordIcon(support, gem.matches("img") ? gem : gem.querySelector("img"));
+                    return support;
+                })
         };
     });
     if (!skills.length || skills.some(skill => !skill.name)) return null;
@@ -71,7 +88,7 @@
                 if (!slug || Number(entry.innerText.trim()) !== passiveSteps.length + 1) break;
                 passiveSteps.push(Number(slug[1]));
             }
-            if (!passiveSteps.length && Date.now() - Number(tree.dataset.readerStart) < (index ? 1200 : 4500)) {
+            if (!passiveSteps.length && Date.now() - Number(tree.dataset.readerStart) < (index ? 1200 : 6800)) {
                 return null;
             }
             // This written direction differs from the numbered Notable Priority list.
@@ -86,6 +103,7 @@
         author: document.querySelector('a[href*="/poe-2/profile/"]')?.innerText.trim(),
         updated: document.body.innerText.match(/Updated on\s+([^\n]+)/)?.[1],
         count: Math.max(tabs.length, 1),
+        icons,
         variant: { name, skills, mainPoints, passiveSteps, alternatePriorities }
     };
 })

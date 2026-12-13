@@ -199,10 +199,15 @@ function source.readBrowserGuide(result, url)
 			local skillName = displayText(row.name, 120)
 			if not skillName then return end
 			local group = skill(skillName)
+			if type(row.slug) == "string" and #row.slug <= 150 and row.slug:match("^[a-z0-9%-]+$") then
+				group.slug = row.slug
+			end
 			if type(row.level) == "number" and row.level >= 1 and row.level <= 40 then group.level = row.level end
 			for _, slug in ipairs(row.supports) do
 				if type(slug) ~= "string" or #slug > 150 or not slug:match("^[%w_%-]+$") then return end
 				table.insert(group.supports, supportName(slug))
+				group.supportSlugs = group.supportSlugs or { }
+				table.insert(group.supportSlugs, slug)
 			end
 			table.insert(target.skills, group)
 		end

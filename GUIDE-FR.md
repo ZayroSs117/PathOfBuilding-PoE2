@@ -6,7 +6,7 @@ L'accueil regroupe le suivi dans quatre vues. Pour y accéder depuis l'interface
 |---|---|
 | **Mon perso** | Clique sur un objet pour lire ses bonus. **Jeu 1** et **Jeu 2** montrent tes armes principales et secondaires. Le choix sert à prévisualiser le matériel. Les statistiques restent celles du jeu actif dans PoB. |
 | **Passifs** | Clique sur une ligne à gauche pour localiser le point sur l'arbre. **Guide seul** affiche le parcours en or. **Avec mon perso** compare tes passifs au guide. Sur une petite fenêtre, bascule entre **Liste** et **Arbre**. |
-| **Gemmes** | Regarde les compétences et les soutiens équipés à gauche, puis les objectifs à droite. Clique sur **Actions** pour isoler les changements, puis sur une ligne du guide pour afficher les détails. Sur une petite fenêtre, utilise **Mes gemmes** et **Guide**. |
+| **Gemmes** | Survole l’image ou le nom dans **Mes gemmes** à gauche et dans **Guide** à droite. La fiche explique l’effet, les valeurs disponibles et les prérequis. **Ctrl + molette** fait défiler une fiche longue. Clique sur **Actions** pour isoler les changements, puis sur une ligne du guide pour afficher le conseil. Sur une petite fenêtre, utilise **Mes gemmes** et **Guide**. |
 | **Coach** | Pose une question sur les gemmes ou les prochains points. Le coach utilise la même étape que les deux vues précédentes. |
 
 ### Démarrage et suivi
@@ -19,6 +19,12 @@ L'accueil regroupe le suivi dans quatre vues. Pour y accéder depuis l'interface
 La [documentation de l'API](https://www.pathofexile.com/developer/docs/reference#type-Character) réserve le contenu du sac à dos à PoE 1. Pour PoE 2, tu vois l'équipement, les flacons et les charmes transmis. PoB utilise les icônes publiques des objets quand elles sont disponibles et des silhouettes locales sinon.
 
 La sélection du personnage, les fréquences et la copie de travail restent dans le dossier local **GuideCache**. Les images des objets sont mises en cache dans **EquipmentIcons**. Le fichier de suivi ne contient aucun jeton de connexion. Garde une copie séparée de tes simulations avant d'activer le suivi dans un build avancé.
+
+### Lire une fiche de gemme
+
+Survole **Rapid Attacks I** sous **Bloodied Blade**. La première ligne résume son rôle en français. Les lignes dorées donnent les effets du jeu en anglais. Le bandeau indique quelle compétence reçoit le soutien, même si tu en as équipé plusieurs exemplaires. Le chiffre romain fait partie du nom du soutien. Le palier de gravure est indiqué séparément.
+
+Le panneau privilégie les images et les valeurs fournies par le personnage. Le lecteur du guide conserve les miniatures publiques disponibles dans son dossier **GemIcons**. Pour une gemme absente du personnage, PoB utilise ses données locales et les visuels disponibles. Si une valeur varie selon le niveau, la fiche peut afficher une plage. Les résumés français couvrent les étapes du Duelliste de Ronarray.
 
 ## Utiliser l'interface avancée
 

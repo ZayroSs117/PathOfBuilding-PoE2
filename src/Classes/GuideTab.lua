@@ -5,6 +5,7 @@ local assistant = LoadModule("Modules/GuideAssistant")
 local guideText = LoadModule("Modules/GuideText")
 local passives = LoadModule("Modules/GuidePassives")
 local gemArt = LoadModule("Modules/GuideGemArt")
+local gemTooltip = LoadModule("Modules/GuideGemTooltip")
 local ui = main.ui
 local utf8 = require("lua-utf8")
 local json = require("dkjson")
@@ -176,6 +177,7 @@ end
 
 function GuideTab:InvalidateReport()
 	self.report = nil
+	self.gemCard, self.gemHover = nil, nil
 	self.route = nil
 	self.points = nil
 	self.controls.gemScroll:SetOffset(0)
@@ -668,12 +670,6 @@ function GuideTab:DrawHeader()
 	text(x, y + self.gemPane.y - 27, 15, colour, label, width)
 end
 
-local function iconForRow(icons, row)
-	local baseName = row.name:lower()..(row.support and " support" or "")
-	local gem = data.gems[data.gemForBaseName[baseName]]
-	return gem and gem.grantedEffect and icons:GetSkillAsset(gem.grantedEffect.icon), gem
-end
-
 local function equippedRows(report)
 	if report.wornRows then return report.wornRows end
 	local rows = { }
@@ -681,9 +677,10 @@ local function equippedRows(report)
 		local level = group.level and ("Niveau "..group.level.."   ·   ") or ""
 		local sockets = group.slots and (" / "..group.slots) or ""
 		local detail = level..#group.supports..sockets.." soutien"..(#group.supports == 1 and "" or "s")
-		table.insert(rows, { name = group.name, detail = detail })
+		table.insert(rows, { name = group.name, detail = detail, rawGem = group.rawGem, currentLevel = group.level, quality = group.quality })
 		for _, gem in ipairs(group.supports) do
-			table.insert(rows, { name = gem.name, support = true, skill = group.name, detail = group.name })
+			table.insert(rows, { name = gem.name, support = true, skill = group.name, detail = group.name,
+				rawGem = gem.rawGem, parentLevel = group.level })
 		end
 	end
 	report.wornRows = rows
@@ -731,26 +728,18 @@ function GuideTab:DrawGems(wornPane)
 		local top = (index - 1) * 58 - scroll.offset
 		if top > height then break end
 		if top > -58 then
-			local over = not wornPane and cursorX >= x and cursorX < x + contentW and cursorY >= y + 88 and cursorY < y + 88 + height
+			local over = not main.popups[1] and cursorX >= x and cursorX < x + contentW and cursorY >= y + 88 and cursorY < y + 88 + height
 				and cursorY >= y + 88 + top and cursorY < y + 88 + top + 58 and not self.controls.stage.dropped and not self.controls.frequency.dropped
 			if over then
 				fill(ui.hover, 6, top, contentW - 6, 56)
-				self.hoveredRow = row
+				self.gemHover = { row = row, x = x, y = y + 88 + top, width = width }
+				if not wornPane then self.hoveredRow = row end
 			elseif not row.support then
 				fill(ui.button, 6, top, contentW - 6, 56)
 			end
 			local left = row.support and 30 or 14
-			local icon, gem = iconForRow(self.icons, row)
 			local state = wornPane and { "", ui.muted } or statuses[row.status] or statuses.unknown
-			if icon and icon.found then
-				SetDrawColor(1, 1, 1)
-				DrawImage(icon.handle, left, top + 10, 36, 36, unpack(icon))
-			elseif row.support then
-				gemArt.drawSupport(gem, row.tier, left, top + 10, 36)
-			else
-				fill(ui.field, left, top + 10, 36, 36)
-				text(left + 18, top + 17, 18, state[2], row.support and "S" or "A", nil, true, "CENTER_X")
-			end
+			row.iconSource = gemArt.draw(row, self.icons, left - 3, top + 6, 44)
 			local statusWidth = DrawStringWidth(15, "VAR BOLD", guideText.plain(state[1]))
 			text(left + 46, top + 7, 18, ui.text, row.name, contentW - left - 62 - statusWidth, not row.support)
 			text(contentW - 6, top + 9, 15, state[2], state[1], nil, true, "RIGHT_X")
@@ -806,13 +795,15 @@ function GuideTab:DrawHomePanel(view, events, path)
 			if event.type == "KeyDown" then
 				if event.key == "WHEELDOWN" or event.key == "WHEELUP" then
 					local scroll = path and c.pathScroll or worn and mx < view.x + width and c.wornScroll or c.gemScroll
-					scroll:Scroll(event.key == "WHEELDOWN" and 1 or -1)
+					if path or not gemTooltip.scroll(self, event.key == "WHEELDOWN") then
+						scroll:Scroll(event.key == "WHEELDOWN" and 1 or -1)
+					end
 				elseif event.key == "LEFTBUTTON" and my >= view.y + 88 then click = true end
 			end
 		end
 	end
 	self:ProcessControlsInput(events, view)
-	self.hoveredPassive, self.hoveredRow = nil, nil
+	self.hoveredPassive, self.hoveredRow, self.gemHover = nil, nil, nil
 	if path then
 		passives.draw(self, fill, text)
 		text(view.x + 15, view.y + 14, 19, ui.text, "À suivre", w - (c.priority.shown and 252 or 172), true)
@@ -832,6 +823,7 @@ function GuideTab:DrawHomePanel(view, events, path)
 	end
 	SetDrawColor(1, 1, 1)
 	self:DrawControls(view)
+	gemTooltip.draw(self, view, gemArt, text)
 end
 
 function GuideTab:DrawChat()
@@ -898,7 +890,9 @@ function GuideTab:Draw(viewPort, inputEvents)
 		if event.type == "KeyDown" and not self.controls.stage.dropped and not self.controls.frequency.dropped then
 			if event.key == "WHEELDOWN" or event.key == "WHEELUP" then
 				local scroll = over(self.gemPane) and (self.showPath and self.controls.pathScroll or self.controls.gemScroll) or over(self.chatPane) and self.controls.chatScroll
-				if scroll then scroll:Scroll(event.key == "WHEELDOWN" and 1 or -1) end
+				if scroll and (scroll ~= self.controls.gemScroll or not gemTooltip.scroll(self, event.key == "WHEELDOWN")) then
+					scroll:Scroll(event.key == "WHEELDOWN" and 1 or -1)
+				end
 			elseif event.key == "LEFTBUTTON" then
 				clicked = true
 			end
@@ -908,6 +902,7 @@ function GuideTab:Draw(viewPort, inputEvents)
 	fill(ui.background, self.x, self.y, self.width, self.height)
 	self:DrawHeader()
 	self.hoveredRow = nil
+	self.gemHover = nil
 	self.hoveredPassive = nil
 	if self.gemPane.shown then
 		if self.showPath then passives.draw(self, fill, text) else self:DrawGems() end
@@ -921,4 +916,5 @@ function GuideTab:Draw(viewPort, inputEvents)
 	if self.chatPane.shown then self:DrawChat() end
 	SetDrawColor(1, 1, 1)
 	self:DrawControls(viewPort)
+	gemTooltip.draw(self, viewPort, gemArt, text)
 end

@@ -1,4 +1,5 @@
 local art = { }
+local artwork = LoadModule("Modules/ItemArtwork")
 
 -- Shadow, table, deep bevel, half-tone, body, reflected light, highlight.
 local ruby     = { "^x230C1B", "^x660F30", "^x8E0C30", "^xCA1740", "^xFF3C56", "^xFF7880", "^xFFD2C0" }
@@ -69,6 +70,54 @@ function art.drawSupport(gem, tier, left, top, size)
 	else
 		SetDrawColor(1, 1, 1)
 	end
+end
+
+-- Use the inventory icon, not the generic socket indicator or the
+-- action-bar art. Names include the support rank and survive a restart.
+function art.resolve(row, atlas)
+	if not row.artKey then
+		local name = row.name:lower()
+		row.artKey = (row.support and "support:" or "skill:")..name
+		row.artSlug = row.slug or (name == "frantic rapid attacks" and "rapid-attacks-iii")
+			or name:gsub("'", ""):gsub("[^%w]+", "-")
+		row.gemInfo = data.gems[data.gemForBaseName[name..(row.support and " support" or "")]]
+	end
+	local url = row.rawGem and row.rawGem.icon or row.iconURL
+	local image = artwork.get(row.artKey, url)
+	if image then return image, "inventory" end
+	local guide = artwork.guide(row.artSlug)
+	if guide then return guide, "guide" end
+	local gem = row.gemInfo
+	local icon = gem and gem.grantedEffect and atlas:GetSkillAsset(gem.grantedEffect.icon)
+	if icon and icon.found then return icon, "atlas" end
+end
+
+function art.draw(row, atlas, x, y, size)
+	local image, source = art.resolve(row, atlas)
+	SetDrawColor(1, 1, 1)
+	if source == "atlas" then
+		DrawImage(image.handle, x, y, size, size, unpack(image))
+	elseif image then
+		local w, h = image:ImageSize()
+		local ratio = math.min(size / w, size / h)
+		DrawImage(image, x + (size-w*ratio)/2, y + (size-h*ratio)/2, w*ratio, h*ratio)
+		local rank = row.rawGem and row.rawGem.iconTierText or row.support and row.name:match(" ([IV]+)$")
+		if type(rank) == "string" and rank:match("^[IV]+$") and #rank <= 4 then
+			local font = size > 44 and 16 or 13
+			local width = math.max(font, DrawStringWidth(font, "VAR BOLD", rank) + 6)
+			SetDrawColor("^x0A111C")
+			DrawImage(nil, x + size - width, y + size - font, width, font + 1)
+			SetDrawColor("^xFFE0A0")
+			DrawString(x + size - width/2, y + size - font, "CENTER_X", font, "VAR BOLD", rank)
+		end
+	elseif row.support then
+		art.drawSupport(row.gemInfo, row.tier, x, y, size)
+	else
+		SetDrawColor(main.ui.muted)
+		DrawString(x + size/2, y + size/2 - 9, "CENTER_X", 18, "VAR BOLD", "A")
+	end
+	SetDrawColor(1, 1, 1)
+	return source
 end
 
 return art

@@ -13,6 +13,7 @@ internal sealed class GuideReaderForm : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 400 };
     private readonly List<JsonElement> variants = [];
     private readonly PassiveExport export = new();
+    private readonly GemIcons icons = new();
     private readonly string channel;
     private readonly string script;
     private string? requestedUrl;
@@ -66,6 +67,7 @@ internal sealed class GuideReaderForm : Form
             core.PermissionRequested += (_, ev) => ev.State = CoreWebView2PermissionState.Deny;
             core.NewWindowRequested += (_, ev) => ev.Handled = true;
             core.DownloadStarting += export.OnDownload;
+            core.WebResourceResponseReceived += icons.OnResponse;
             core.NavigationStarting += (_, ev) => ev.Cancel = !IsGuide(ev.Uri);
             core.DOMContentLoaded += (_, _) => pageReady = true;
             timer.Start();
@@ -104,6 +106,7 @@ internal sealed class GuideReaderForm : Form
                 }
                 requestedUrl = url;
                 variants.Clear();
+                icons.Start();
                 previousSample = null;
                 lastActivity = Environment.TickCount64;
                 pageReady = false;
@@ -138,11 +141,13 @@ internal sealed class GuideReaderForm : Form
                 Fail("format");
                 return;
             }
+            icons.Match(result);
             variants.Add(result.GetProperty("variant"));
             previousSample = null;
             if (variants.Count < count) return;
             var passives = await export.ReadAsync(webView.CoreWebView2, script, requestedUrl, result, variants);
             if (IsDisposed) return;
+            icons.Save();
             WriteResult(new {
                 url = requestedUrl,
                 passives,

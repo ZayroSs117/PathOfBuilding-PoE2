@@ -35,33 +35,40 @@ end
 local function readEquipment(build, character)
 	local groups = { }
 	local supportCount = 0
-	local function add(name, level, sockets)
-		local group = { name = name, key = key(name), level = level, slots = sockets, supports = { } }
+	local function add(name, level, sockets, raw)
+		local group = { name = name, key = key(name), level = level, slots = sockets, supports = { }, rawGem = raw }
 		table.insert(groups, group)
 		return group
 	end
-	local function addSupport(group, name)
+	local function addSupport(group, name, raw)
 		name = supportName(name)
-		table.insert(group.supports, { name = name, key = key(name), skill = group.name })
+		table.insert(group.supports, { name = name, key = key(name), skill = group.name, rawGem = raw })
 		supportCount = supportCount + 1
 	end
 	if character and character.skills then
 		for _, skill in ipairs(character.skills) do
-			local group = add(sanitiseText(skill.typeLine), apiLevel(skill), skill.sockets and #skill.sockets)
+			local group = add(sanitiseText(skill.typeLine), apiLevel(skill), skill.sockets and #skill.sockets, skill)
 			group.occupied = #(skill.socketedItems or { })
 			for _, socket in ipairs(skill.socketedItems or { }) do
 				local name = sanitiseText(socket.typeLine)
 				if name then
 					-- Meta gems can contain active skills as well as supports.
 					if socket.support or (socket.support == nil and not gemInfo(build.data, name, false) and gemInfo(build.data, name, true)) then
-						addSupport(group, name)
+						addSupport(group, name, socket)
 					else
-						add(name, apiLevel(socket))
+						add(name, apiLevel(socket), nil, socket)
 					end
 				end
 			end
 		end
 	else
+		-- A manual import also supplies artwork. Only attach matching sockets
+		-- so a planned swap in the PoB editor keeps its own level and stats.
+		local manual = build.importTab and build.importTab.manualCharacterSnapshot
+		local imported = { }
+		for _, raw in ipairs(manual and manual.skills or { }) do
+			imported[key(raw.typeLine)] = raw
+		end
 		for _, socketGroup in ipairs(build.skillsTab.socketGroupList) do
 			local group
 			for _, gem in ipairs(socketGroup.gemList) do
@@ -69,10 +76,16 @@ local function readEquipment(build, character)
 					local effect = gem.grantedEffect or gem.gemData and gem.gemData.grantedEffect
 					if gem.support or effect and effect.support then
 						if group then
-							addSupport(group, gem.nameSpec)
+							local match
+							for _, socket in ipairs(group.rawGem and group.rawGem.socketedItems or { }) do
+								if key(socket.typeLine) == key(gem.nameSpec) then match = socket break end
+							end
+							addSupport(group, gem.nameSpec, match)
 						end
 					else
-						local active = add(gem.nameSpec, gem.level)
+						local raw = imported[key(gem.nameSpec)]
+						local active = add(gem.nameSpec, gem.level, nil, raw and gem.level == apiLevel(raw) and raw or nil)
+						active.quality = gem.quality
 						group = group or active
 					end
 				end
@@ -96,6 +109,7 @@ local function skillRow(data, skill, current, characterLevel)
 	local name = skill.name
 	local info = gemInfo(data, name, false)
 	local row = { skill = name, name = name, support = false, currentLevel = current and current.level }
+	row.rawGem, row.slug = current and current.rawGem, skill.slug
 	local tier = info and info.Tier
 	if tier and tier > 0 then
 		row.tier = tier
@@ -150,7 +164,10 @@ local function supportRow(data, skill, guideName, current)
 	if info and info.Tier and info.Tier > 0 then
 		row.tier = info.Tier
 	end
-	if current and take(current.supports, key(name)) then
+	local linked = current and take(current.supports, key(name))
+	row.parentLevel = current and current.level
+	if linked then
+		row.rawGem = linked.rawGem
 		row.status, row.detail = "matched", "En place"
 		row.action = name.." est déjà sur "..skill.."."
 	elseif not info then
@@ -170,7 +187,10 @@ end
 local function completeSupport(row, current, groups)
 	-- Reserve all correct links before suggesting moves from another skill.
 	for _, group in ipairs(groups) do
-		if group ~= current and take(group.supports, key(row.name)) then
+		local other = group ~= current and take(group.supports, key(row.name))
+		if other then
+			-- The same gem may scale differently when linked to another skill.
+			row.iconURL = other.rawGem and other.rawGem.icon
 			row.status, row.detail = "misplaced", "Sur "..group.name
 			row.action = "Déplace "..row.name.." de "..group.name.." vers "..row.skill.."."
 			return
@@ -224,9 +244,11 @@ function coach.compare(build, variant, character)
 	for _, skill in ipairs(variant and variant.skills or { }) do
 		local current = take(groups, key(skill.name))
 		local target = { current = current, skill = skillRow(build.data, skill, current, report.level), supports = { } }
-		for _, support in ipairs(skill.supports or { }) do
+		for i, support in ipairs(skill.supports or { }) do
 			local name = type(support) == "table" and support.name or support
-			table.insert(target.supports, supportRow(build.data, skill.name, name, current))
+			local row = supportRow(build.data, skill.name, name, current)
+			row.slug = type(skill.supportSlugs) == "table" and skill.supportSlugs[i] or nil
+			table.insert(target.supports, row)
 		end
 		table.insert(targets, target)
 	end

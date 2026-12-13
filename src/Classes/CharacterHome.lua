@@ -2,6 +2,7 @@
 -- from the advanced button. The tree in this mode is a read-only preview.
 local ui = main.ui
 local text = LoadModule("Modules/GuideText")
+local characterName = LoadModule("Modules/CharacterName")
 local equipment = LoadModule("Classes/CharacterEquipment")
 local follow = LoadModule("Modules/CharacterFollow")
 local json = require("dkjson")
@@ -33,6 +34,12 @@ local function label(x, y, size, colour, str, width, bold)
 	end
 	SetDrawColor(colour)
 	text.draw(x, y, "LEFT", size, font, str)
+end
+
+local function displayName(x, y, size, str, width)
+	if not characterName.draw(str, x, y, size, ui.text, width) then
+		label(x, y, size, ui.text, str, width, true)
+	end
 end
 
 local function place(button, x, y, w, h)
@@ -271,9 +278,13 @@ function Home:DrawSettings()
 	local x, y, w, gap = area.x, area.y, area.width, area.gap
 	local guide, tab = build.guideTab, build.importTab
 	local name, status = self:Status()
-	local function card(top, heading, detail, note)
+	local function card(top, heading, detail, note, person)
 		fill(ui.panel, x, top, w, gap - 11)
 		label(x + 20, top + 8, 21, ui.text, heading, w - 40, true)
+		if person then
+			local offset = DrawStringWidth(21, "VAR BOLD", heading)
+			displayName(x + 20 + offset, top + 8, 21, person, w - 40 - offset)
+		end
 		label(x + 20, top + 34, 16, ui.muted, detail, w - 40)
 		if gap >= 150 then label(x + 20, top + 58, 16, ui.accent, note, w - 40) end
 	end
@@ -291,7 +302,7 @@ function Home:DrawSettings()
 	end
 	local progress = type(tab.charImportStatus) == "function" and tab.charImportStatus()
 	if progress then status = "Valide la connexion dans ton navigateur." end
-	card(y, "Personnage   /   "..name, self.problem or status, description)
+	card(y, "Personnage   /   ", self.problem or status, description, name)
 	local title = guide.guide and ((guide.guide.author or "Mobalytics").."   /   "..(guide.guide.title or "")) or "Guide Mobalytics"
 	local message = guide.pending and "Vérification en cours…" or guide.status or "La fréquence du guide est indépendante de celle du personnage."
 	card(y + gap, "Guide de progression", title, StripEscapes(message))
@@ -311,7 +322,7 @@ function Home:DrawHeader(view)
 	fill(ui.panel, 0, 0, view.width, self.top - 4)
 	fill(ui.divider, 0, self.top - 4, view.width, 1)
 	fill(colour, 14, 14, 3, 42)
-	label(28, 10, 22, ui.text, name, w, true)
+	displayName(28, 10, 22, name, w)
 	label(28, 39, 15, colour, detail.."   ·   "..status, w)
 	if self.controls.list.shown then label(15, self.top - 29, 17, ui.muted, "Trajet du guide", 250, true) end
 end
