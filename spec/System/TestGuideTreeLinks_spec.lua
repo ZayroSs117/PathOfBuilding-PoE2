@@ -50,6 +50,20 @@ describe("Guide tree connections", function()
 		assert.are.equal("^xFFD352", strokes[4].tint)
 	end)
 
+	it("colours the selected ascendancy from its own start and ignores other trees", function()
+		guide.ascendancy, guide.startId = "Master at Arms", 2
+		guide.matched[2] = nil
+		spec.nodes[2].isAscendancyStart = true
+		spec.nodes[2].ascendancyName = guide.ascendancy
+		spec.nodes[3].ascendancyName = guide.ascendancy
+		viewer.connectorQueue.lines[1].ascendancyName = guide.ascendancy
+		capture()
+		assert.are.equal("^xFF3038", strokes[2].tint)
+		spec.nodes[3].ascendancyName = "Knight"
+		capture()
+		assert.are.equal(0, #strokes)
+	end)
+
 	it("excludes off-route nodes, filtered connectors and unavailable start branches", function()
 		guide.missing[3] = nil
 		spec.nodes[1].linked = {

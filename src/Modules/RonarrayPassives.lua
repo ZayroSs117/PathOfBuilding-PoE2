@@ -1,10 +1,11 @@
 -- Public Ronarray guide, PoE2 1.0, checked 2026-12-13.
 -- https://mobalytics.gg/poe-2/builds/cyclone-duelist-build-leveling-starter
--- Main-tree IDs in the Build Planner exports, excluding ascendancy, weapon sets
--- and repeated attribute selections. Only passiveSteps has a published order
--- ("Notable Priority"). The author's early written note gives a different order.
+-- Keep the main and ascendancy exports separate. The numbered priorities
+-- describe objectives, not a valid order in which to spend every point.
 return {
 	["Lvl 1-23"] = {
+		ascendancies = { 34463, 50042, 46444 },
+		ascendancySteps = { 46444 },
 		passives = {
 			59915, 13081, 44605, 8092, 59028, 41210, 2455, 48588, 59779, 55478, 48006, 38779,
 			44836, 48670, 64995, 17924, 51867, 51299, 28370, 14997, 47856, 32561, 51825, 9164,
@@ -17,6 +18,8 @@ return {
 		alternatePriorities = { 25513, 48006, 51867 },
 	},
 	["Lvl 23-46"] = {
+		ascendancies = { 34463, 50042, 46444 },
+		ascendancySteps = { 46444 },
 		passives = {
 			59915, 13081, 44605, 8092, 59028, 41210, 28370, 14997, 47856, 32561, 51825, 9164,
 			25513, 47363, 13708, 2455, 48588, 3608, 57619, 15435, 58827, 27240, 8493, 54099,
@@ -32,6 +35,8 @@ return {
 		},
 	},
 	["Lvl 46-65"] = {
+		ascendancies = { 34463, 50042, 46444, 45394, 30726, 27144, 34566 },
+		ascendancySteps = { 46444, 30726, 34566 },
 		passives = {
 			59915, 13081, 44605, 8092, 59028, 41210, 28370, 14997, 47856, 32561, 51825, 9164,
 			25513, 47363, 13708, 2455, 48588, 3608, 57619, 15435, 58827, 27240, 8493, 54099,
@@ -48,6 +53,8 @@ return {
 		},
 	},
 	["Early Endgame"] = {
+		ascendancies = { 34463, 50042, 46444, 45394, 30726, 27144, 34566, 1276, 57008 },
+		ascendancySteps = { 30726, 46444, 57008, 34566, 50042 },
 		passives = {
 			59915, 13081, 44605, 8092, 59028, 41210, 28370, 14997, 47856, 32561, 51825, 9164,
 			25513, 47363, 13708, 2455, 48588, 3608, 57619, 15435, 58827, 27240, 8493, 54099,
@@ -65,6 +72,8 @@ return {
 		},
 	},
 	["Endgame"] = {
+		ascendancies = { 34463, 50042, 49122, 45394, 30726, 27144, 34566, 1276, 57008 },
+		ascendancySteps = { 57008, 34566, 30726, 49122, 50042 },
 		passives = {
 			59915, 44605, 13081, 8092, 59028, 41210, 28370, 14997, 47856, 32561, 51825, 9164,
 			25513, 47363, 13708, 54099, 8493, 45824, 61441, 54138, 37963, 59263, 15855, 46565,
@@ -84,6 +93,7 @@ return {
 		},
 	},
 	["MY Character (Campaign End)"] = {
+		ascendancies = { 34463, 50042, 46444, 45394, 30726 },
 		passives = {
 			59915, 2455, 48588, 13081, 44605, 8092, 59028, 41210, 43578, 49657, 63526, 28370,
 			7628, 41646, 48670, 13241, 51921, 5920, 52574, 55478, 48006, 55746, 61935, 4624,

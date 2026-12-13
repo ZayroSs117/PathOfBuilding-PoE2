@@ -43,6 +43,23 @@ Dans **Options → Menu language / Langue**, choisis **Français** pour les menu
 4. Clique sur **Avec mon perso**. Les traits et anneaux turquoise signalent les passifs communs. Un chemin rouge mène à un passif encore à prendre. Les repères dorés donnent l'ordre suggéré. Le compteur « acquis » concerne toute l'étape. Les passifs que tu as investis ailleurs restent hors de ce compteur.
 5. Clique sur **Prochain point** pour zoomer sur le premier choix conseillé. **Vue globale** cadre l'étape entière. **Masquer** enlève les couleurs. Ces commandes ne modifient aucune allocation. En mode comparaison, cliquer sur un passif peut modifier ton build local. Seul le jeu dépense tes points en jeu.
 
+## Suivre ton ascendance
+
+Dans **Passifs**, clique sur **Ascendance** en haut de la liste de gauche. Sur une petite fenêtre, ce bouton se trouve aussi dans la barre du guide sur l’arbre. Clique sur une ligne pour centrer le nœud, puis sur **Passifs** pour revenir à l’arbre principal. L’aperçu laisse ton personnage et ton build PoB intacts.
+
+Le compteur compare les points d’ascendance investis sur le trajet avec l’objectif du palier. **2 / 2** signifie que les deux points sont placés. Une ligne marquée **+** est un choix gratuit. Si le jeu ne transmet pas ta sélection, vérifie-la en jeu. Le solde des épreuves ne se déduit pas de ton niveau.
+
+Pour le Duelliste **Master at Arms**, la [note de campagne de Ronarray](https://mobalytics.gg/poe-2/builds/cyclone-duelist-build-leveling-starter?ws-ngf5-f7d82102-7e77-4a44-ad24-33b67e8ae7bf=activeVariantId%2C5) précise l’ordre. Le lecteur garde les nœuds du palier choisi et tient compte des prérequis. Une fois tes points gagnés en jeu, suis les étapes suivantes.
+
+| Points | Trajet | Choix |
+|---|---|---|
+| 1 et 2 | Passive Points → Manifold Master | Determination sur le jeu d’armes principal |
+| 3 et 4 | Armour and Evasion → Formative Years | Pit Fighter pour Blood of the Arena |
+| 5 et 6 | Attack Damage → Traditions of Combat | Karui Artefacts |
+| 7 et 8 | Armour and Evasion → Defensive Styles | La note ne précise pas l’option. |
+
+**Auto** suit ton niveau. Pour explorer la suite, passe de **23–46** à **46–65**, puis à **Early Endgame**. La variante **Endgame** affiche Pinpoint dans l’export consulté. Le suivi distingue cette variante de la campagne. En cas d’indisponibilité du lecteur, la mention **Guide intégré** ou **En cache** indique l’origine des données.
+
 ## Vérifier les points et les récompenses de quête
 
 Dans **Passifs**, ouvre **Mes points** au-dessus de la liste de gauche. Si un solde est déjà affiché, clique dessus. Les récompenses de quête gratuites apparaissent à part. Par exemple, avec 33 passifs investis et 4 récompenses, le jeu peut envoyer 37 entrées. Le compteur du guide indique combien des 33 passifs appartiennent à l’étape choisie.

@@ -5,7 +5,8 @@ local missing, matched, gold, outline = "^xFF3038", "^x36F4D6", "^xFFD352", "^x0
 local sqrt, atan2, cos, sin = math.sqrt, math.atan2, math.cos, math.sin
 
 local function colour(guide, a, b, startId)
-	if not a or not b or a.ascendancyName or b.ascendancyName or a.isAscendancyStart or b.isAscendancyStart then return end
+	if not a or not b or a.ascendancyName ~= guide.ascendancy or b.ascendancyName ~= guide.ascendancy then return end
+	if not guide.ascendancy and (a.isAscendancyStart or b.isAscendancyStart) then return end
 	if a.id ~= startId and not guide.missing[a.id] and not guide.matched[a.id] then return end
 	if b.id ~= startId and not guide.missing[b.id] and not guide.matched[b.id] then return end
 	if guide.guideOnly then return gold end
@@ -55,7 +56,7 @@ end
 
 function links.draw(viewer, build, guide, treeToScreen, scale)
 	local spec = build.spec
-	local startId = spec.curClass.startNodeId
+	local startId = guide.startId or spec.curClass.startNodeId
 	local width = math.max(1.9, math.min(4, scale * spec.tree.scaleImage * 10))
 	local function draw(a, b, connector)
 		local tint = colour(guide, a, b, startId)
@@ -75,7 +76,7 @@ function links.draw(viewer, build, guide, treeToScreen, scale)
 	for _, queue in pairs(viewer.connectorQueue) do
 		for i = 1, queue.n do
 			local connector = queue[i]
-			if not connector.ascendancyName then
+			if not connector.ascendancyName or guide.ascendancy then
 				draw(spec.nodes[connector.nodeId1], spec.nodes[connector.nodeId2], connector)
 			end
 		end
@@ -83,7 +84,7 @@ function links.draw(viewer, build, guide, treeToScreen, scale)
 
 	-- Class starts are part of the background art, not the connector queue.
 	local start = spec.nodes[startId]
-	if start then
+	if start and not guide.ascendancy then
 		for _, other in ipairs(start.linked) do
 			if (not other.variantRequirement or spec:IsNodeVariantVisible(other))
 				and (not other.unlockConstraint or viewer:checkUnlockConstraints(build, other)) then

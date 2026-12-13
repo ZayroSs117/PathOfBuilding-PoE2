@@ -6,6 +6,18 @@ local minPreviewZoom = 15
 local overlay = { }
 
 function overlay.help(guide)
+	if guide.ascendancy then
+		main:OpenMessagePopup("Ascendance", text.plain(table.concat({
+			upcoming..guide.ascendancy.."   ·   "..guide.count.." / "..guide.total.." points du guide",
+			"^7Les points d’ascendance et les passifs ordinaires sont séparés.",
+			"Les maîtrises et les choix gratuits ne dépensent aucun point.",
+			"Les chiffres dorés indiquent les prochains points conseillés.",
+			matched.."Turquoise   /   Déjà pris     ^xFF8984Rouge   /   Reste à prendre",
+			"^7Vérifie tes points disponibles en jeu après chaque épreuve.",
+			"L’aperçu ne modifie ni ton personnage ni ton arbre PoB.",
+		}, "\n")))
+		return
+	end
 	local lines = {
 		"Choisis Auto pour suivre ton niveau ou une tranche pour voir son arbre.",
 		"Clique sur Voir le trajet si la barre est réduite.",
@@ -33,6 +45,7 @@ end
 local function rank(guide, id)
 	if guide.guideOnly then return end
 	local index = guide.order[id]
+	if guide.ascendancy then return index end
 	if index and index <= math.min(5, guide.previewCount or 5) then return index end
 end
 
@@ -48,13 +61,13 @@ function overlay.fit(viewer, bar, viewport, build)
 		x1, y1 = math.min(x1 or math.huge, node.x - r), math.min(y1 or math.huge, node.y - r)
 		x2, y2 = math.max(x2 or -math.huge, node.x + r), math.max(y2 or -math.huge, node.y + r)
 	end
-	include(spec.curClass.startNodeId)
+	include(guide.startId or spec.curClass.startNodeId)
 	for id in pairs(guide.matched) do include(id) end
 	for id in pairs(guide.missing) do include(id) end
 	if not x1 then return end
 	local margin = bar.height + 8
 	local base = math.min(viewport.width, viewport.height) / spec.tree.size
-	local zoom = 20
+	local zoom = guide.ascendancy and 18 or 20
 	while zoom > 0 do
 		local scale = base * 1.2 ^ zoom
 		if (x2 - x1) * scale <= viewport.width - 54 and (y2 - y1) * scale <= viewport.height - margin - 54 then break end
@@ -92,6 +105,13 @@ function overlay.hint(guide, id)
 	if not guide.matched[id] and not guide.missing[id] then return end
 	if guide.guideOnly then return upcoming.."Passif du guide" end
 	local label = text.plain(title(guide)).."   /   "
+	if guide.ascendancy then
+		for _, row in ipairs(guide.rows) do
+			if row.id == id and (row.free or row.check or id == 30726 or id == 57008) then
+				return (row.owned and not row.check and matched or upcoming)..label..text.plain(row.detail)
+			end
+		end
+	end
 	if guide.weaponSets and guide.weaponSets[id] then
 		return matched..label.."Acquis / Ensemble "..table.concat(guide.weaponSets[id], ", ")
 	end
@@ -110,7 +130,7 @@ function overlay.drawNode(guide, id, image, x, y, size, hovered, zoomLevel)
 	local index = rank(guide, id)
 	local colour = (guide.guideOnly or index) and upcoming or guide.matched[id] and matched or missing
 	-- The inner edge of small_ring.png sits at 80% of its outer radius.
-	local radius = math.max(5, size * 1.35) + (hovered and 2 or 0)
+	local radius = math.max(5, size * (guide.ascendancy and 1.02 or 1.35)) + (hovered and 2 or 0)
 	SetDrawLayer(nil, 35)
 	drawRing(image, x, y, radius + 1, ui.background)
 	drawRing(image, x, y, radius, colour)
@@ -135,7 +155,9 @@ function overlay.layoutLegend(bar, maxWidth)
 	local count = guide.count or 0
 	local special = guide.specialised or 0
 	local caption = title(guide)
-	if guide.guideOnly then
+	if guide.ascendancy then
+		caption = guide.mismatch and "Ton choix · "..guide.current or guide.ascendancy
+	elseif guide.guideOnly then
 		caption = guide.allocatedCount == 0 and "Aucun passif importé" or "Aperçu de l’étape"
 	elseif guide.count == 0 then
 		caption = guide.allocatedCount == 0 and "Aucun passif importé" or "Aucun point commun, vérifie l’import"
@@ -159,7 +181,15 @@ function overlay.layoutLegend(bar, maxWidth)
 		bar.entries[bar.entryCount] = entry
 		x = x + entry.width
 	end
-	if guide.guideOnly then
+	if guide.ascendancy then
+		if guide.guideOnly then
+			add(guide.total.." points d’ascendance", upcoming)
+		else
+			add(count.." / "..guide.total.." points d’ascendance", matched)
+			if count < guide.total then add((guide.total - count).." à prendre", missing) end
+			if guide.pendingChoices > 0 then add(guide.pendingChoices..(guide.pendingChoices == 1 and " choix gratuit" or " choix gratuits"), missing) end
+		end
+	elseif guide.guideOnly then
 		add(guide.total.." passifs du guide", upcoming)
 	else
 		add(count.." / "..guide.total.." acquis", matched)

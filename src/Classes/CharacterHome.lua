@@ -315,8 +315,13 @@ function Home:DrawHeader(view)
 	local name, status, cached = self:Status()
 	local refresh = tab.characterRefresh
 	local loading = refresh and not refresh.snapshot and not cached
-	local detail = loading and "Path of Exile 2" or (build.spec.curClassName.."  ·  Niv. "..build.characterLevel)
 	local w = view.width < 1080 and self.controls.sync.x - 26 or self.controls.gear.x - 30
+	local spec = build.spec
+	local class = spec.curClassName
+	if spec.curAscendClassId ~= 0 and spec.curAscendClassName then
+		class = w >= 390 and class.."  ·  "..spec.curAscendClassName or spec.curAscendClassName
+	end
+	local detail = loading and "Path of Exile 2" or (class.."  ·  Niv. "..build.characterLevel)
 	local warning = build.followSaveError or build.followSnapshotRetryAt or tab.characterRefreshState == "auth" or tab.characterRefreshState == "mismatch"
 	local colour = warning and red or tab.characterRefreshState == "ready" and ui.accent or gold
 	fill(ui.panel, 0, 0, view.width, self.top - 4)

@@ -5,13 +5,20 @@ using Microsoft.Web.WebView2.Core;
 namespace GuideReader;
 
 // The public planner groups one .build per variant into a locally generated ZIP.
-// Only keep main-tree string IDs. PoB resolves them against its own tree version.
+// Keep the two trees separate. PoB resolves string IDs against its own tree version.
 internal sealed class PassiveExport
 {
+    internal sealed class Trees
+    {
+        public Dictionary<string, string[]> Passives { get; } = new();
+        public Dictionary<string, string[]> Ascendancies { get; } = new();
+        public Dictionary<string, Dictionary<string, int>> AscendancyWeaponSets { get; } = new();
+    }
+
     private string? target;
     private CoreWebView2DownloadOperation? download;
     private string? cachedKey;
-    private Dictionary<string, string[]>? cached;
+    private Trees? cached;
     private long checkedAt;
 
     public void OnDownload(object? sender, CoreWebView2DownloadStartingEventArgs ev)
@@ -30,7 +37,7 @@ internal sealed class PassiveExport
         ev.ResultFilePath = target;
     }
 
-    public async Task<Dictionary<string, string[]>?> ReadAsync(CoreWebView2 browser, string script,
+    public async Task<Trees?> ReadAsync(CoreWebView2 browser, string script,
         string url, JsonElement last, List<JsonElement> variants)
     {
         if (!variants.Any(v => v.TryGetProperty("mainPoints", out _))) return null;
@@ -56,7 +63,7 @@ internal sealed class PassiveExport
                 using var file = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read,
                     4096, FileOptions.DeleteOnClose);
                 var result = Extract(file, variants);
-                if (result.Count == variants.Count)
+                if (result.Passives.Count == variants.Count && result.Ascendancies.Count == variants.Count)
                 {
                     cached = result;
                     cachedKey = key;
@@ -88,9 +95,9 @@ internal sealed class PassiveExport
         download = null;
     }
 
-    internal static Dictionary<string, string[]> Extract(Stream file, List<JsonElement> variants)
+    internal static Trees Extract(Stream file, List<JsonElement> variants)
     {
-        var result = new Dictionary<string, string[]>();
+        var result = new Trees();
         using var zip = new ZipArchive(file, ZipArchiveMode.Read);
         if (zip.Entries.Count > 32) return result;
         foreach (var entry in zip.Entries)
@@ -128,8 +135,10 @@ internal sealed class PassiveExport
                     ids.Add(id);
                     if (ids.Count == count) break;
                 }
-                if (ids.Count == count && ids.Distinct().Count() == count)
-                    result[variant.GetProperty("name").GetString()!] = ids.ToArray();
+                if (ids.Count != count || ids.Distinct().Count() != count) continue;
+                var name = variant.GetProperty("name").GetString()!;
+                result.Passives[name] = ids.ToArray();
+                ReadAscendancy(result, name, passives, count);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException
                 or InvalidOperationException or KeyNotFoundException or FormatException)
@@ -138,5 +147,29 @@ internal sealed class PassiveExport
             }
         }
         return result;
+    }
+
+    private static void ReadAscendancy(Trees result, string name, JsonElement passives, int mainCount)
+    {
+        // Attribute choices and weapon-specific main nodes may also follow
+        // the main allocation. Only keep ascendancy IDs, including free
+        // masteries that the planner associates with a particular weapon set.
+        var nodes = new List<string>();
+        var sets = new Dictionary<string, int>();
+        foreach (var row in passives.EnumerateArray().Skip(mainCount))
+        {
+            if (!row.TryGetProperty("id", out var value) || value.ValueKind != JsonValueKind.String) return;
+            var id = value.GetString();
+            if (string.IsNullOrEmpty(id) || id.Length > 150) return;
+            if (!id.StartsWith("Ascendancy", StringComparison.Ordinal)) continue;
+            if (nodes.Count >= 64 || nodes.Contains(id)) return;
+            nodes.Add(id);
+            if (!row.TryGetProperty("weapon_set", out var set)) continue;
+            if (!set.TryGetInt32(out var number) || number is < 0 or > 3) return;
+            if (number > 0) sets.Add(id, number);
+        }
+        // A verified, empty allocation is distinct from a missing export.
+        result.Ascendancies[name] = nodes.ToArray();
+        if (sets.Count > 0) result.AscendancyWeaponSets[name] = sets;
     }
 }

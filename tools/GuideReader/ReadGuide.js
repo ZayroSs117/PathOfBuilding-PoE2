@@ -60,8 +60,8 @@
 
     const name = tab?.innerText.trim() || "Guide";
     const tree = headings.find(node => node.innerText.trim() === "Passive Tree");
-    let mainPoints, alternatePriorities;
-    const passiveSteps = [];
+    let mainPoints, alternatePriorities, manifoldFirst;
+    const passiveSteps = [], ascendancySteps = [];
     if (tree) {
         // The priorities are mounted lazily when the tree first comes into view.
         if (tree.dataset.readerIndex !== String(index)) {
@@ -79,22 +79,35 @@
                 const [, left, total, left1, total1, left2, total2] = counts.map(Number);
                 mainPoints = total - left - (total1 - left1) - (total2 - left2);
             }
-            const expand = Array.from(section.querySelectorAll("button"))
-                .find(node => node.innerText.trim() === "Expand Priority");
-            if (expand && !expand.disabled) expand.click();
+            for (const button of section.querySelectorAll("button")) {
+                if (button.innerText.trim() === "Expand Priority" && !button.disabled) button.click();
+            }
+            const notes = section.innerText;
+            // The page can show both numbered lists or just one of them.
+            let steps = passiveSteps;
             for (const entry of section.querySelectorAll("[data-priority-slug]")) {
                 const slug = entry.dataset.prioritySlug.match(/^node-(\d+)$/);
-                // Ascendancy Priority starts a separate list numbered from 1.
-                if (!slug || Number(entry.innerText.trim()) !== passiveSteps.length + 1) break;
-                passiveSteps.push(Number(slug[1]));
+                const rank = Number(entry.innerText.trim());
+                if (steps === passiveSteps && passiveSteps.length && rank === 1) steps = ascendancySteps;
+                if (!slug || rank !== steps.length + 1 || steps.length >= 256) break;
+                steps.push(Number(slug[1]));
             }
-            if (!passiveSteps.length && Date.now() - Number(tree.dataset.readerStart) < (index ? 1200 : 6800)) {
+            if (!ascendancySteps.length && /Ascendancy Priority/i.test(notes) && !/Notable Priority/i.test(notes)) {
+                ascendancySteps.push(...passiveSteps.splice(0));
+            }
+            if ((!passiveSteps.length || !ascendancySteps.length && /Ascendancy Priority/i.test(notes))
+                && Date.now() - Number(tree.dataset.readerStart) < (index ? 1200 : 6800)) {
                 return null;
             }
             // This written direction differs from the numbered Notable Priority list.
-            if (/first goal is to reach\s+Overwhelm\s*,\s*after that go for\s+Devastation\s*,\s*Finality/i.test(section.innerText)) {
+            if (/first goal is to reach\s+Overwhelm\s*,\s*after that go for\s+Devastation\s*,\s*Finality/i.test(notes)) {
                 alternatePriorities = [25513, 48006, 51867];
             }
+            // Keep the author's written campaign recommendation separate
+            // from both the numbered list and allocations in the planner ZIP.
+            if (/first ascendancy pick (?:will be|is)\s+Manifold Master/i.test(notes)
+                && /\b(?:Pit Fighter|Blood of the Arena)\b/i.test(notes)
+                && /Traditions of Combat\s+with\s+Karui\b/i.test(notes)) manifoldFirst = true;
         }
     }
 
@@ -104,6 +117,10 @@
         updated: document.body.innerText.match(/Updated on\s+([^\n]+)/)?.[1],
         count: Math.max(tabs.length, 1),
         icons,
-        variant: { name, skills, mainPoints, passiveSteps, alternatePriorities }
+        variant: {
+            name, skills, mainPoints, passiveSteps, alternatePriorities,
+            ascendancySteps: ascendancySteps.length ? ascendancySteps : undefined,
+            manifoldFirst
+        }
     };
 })

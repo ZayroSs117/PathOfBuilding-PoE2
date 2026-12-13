@@ -185,6 +185,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 	local tree = spec.tree
 	if self.compareSpec then guide = nil end
 	local guideOnly = guide and guide.guideOnly
+	readOnly = readOnly or guide and guide.ascendancy ~= nil
 
 	local cursorX, cursorY = GetCursorPos()
 	local mOver = not mouseBlocked and cursorX >= viewPort.x and cursorX < viewPort.x + viewPort.width and cursorY >= viewPort.y and cursorY < viewPort.y + viewPort.height
@@ -722,7 +723,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 		return hoverPath and hoverPath[node] and (self.traceMode or hoverNode and not hoverNode.alloc) and not node.alloc and spec.allocMode > 0 and not node.ascendancyName and node.type ~= "Keystone" and node.type ~= "Socket" and not node.containJewelSocket
 	end
 	local function getState(n1, n2)
-		if guideOnly and not n1.ascendancyName then return "Normal" end
+		if guideOnly and n1.ascendancyName == guide.ascendancy then return "Normal" end
 		-- Determine the connector state
 		local state = "Normal"
 		local mode1, mode2 = n1.allocMode or 0, n2.allocMode or 0
@@ -965,9 +966,9 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 
 		local base, overlay, effect
 		local isAlloc = node.alloc or build.calcsTab.mainEnv.grantedPassives[nodeId] or (compareNode and compareNode.alloc)
-		-- Show only the guide's regular passives as active in the preview.
+		-- Show just the selected guide tree as active in the preview.
 		-- This is local display state; the real spec still drives tooltips.
-		local previewNode = guideOnly and not node.ascendancyName and node.type ~= "ClassStart"
+		local previewNode = guideOnly and node.ascendancyName == guide.ascendancy and node.type ~= "ClassStart" and not node.isAscendancyStart
 		if previewNode then isAlloc = guide.missing[nodeId] or guide.matched[nodeId] end
 		local allocMode = nodeWillAllocateWithAllocMode(node) and spec.allocMode or node.allocMode
 		local allocModeColor = not previewNode and not self.showHeatMap and not launch.devModeAlt and not compareNode and allocMode and allocMode > 0 and not nodeWillChangeAllocMode(node)

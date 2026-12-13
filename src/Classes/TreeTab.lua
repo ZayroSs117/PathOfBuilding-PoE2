@@ -76,8 +76,12 @@ function TreeTabClass:TreeTab(build)
 	guideButton("guideOnly", "Guide seul", function() build.guideTab:ShowTreeMode(true) end)
 	guideButton("guideCompare", "Avec mon perso", function() build.guideTab:ShowTreeMode(false) end)
 	guideButton("guideFit", "Vue globale", function() self:FitGuide() end)
+	guideButton("guideAscendancy", "Ascendance", function()
+		local guide = build.guideTab
+		guide:ShowAscendancy(not guide.showAscendancy)
+	end)
 	guideButton("guideHelp", "Aide", function()
-		if build.guideTab:HasTreeOverlay() then guideTree.help(build.guideTab.route) end
+		if build.guideTab:HasTreeOverlay() then guideTree.help(build.guideTab:GetTreeOverlay() or build.guideTab.route) end
 	end)
 	guideButton("guideNext", "Prochain point", function()
 		local overlay = build.guideTab:GetTreeOverlay()
@@ -197,7 +201,10 @@ function TreeTabClass:TreeTab(build)
 	end)
 
 	-- Tree Version Dropdown
-	self.controls.reset.enabled = function() return not (self.guideBar.overlay and self.guideBar.overlay.guideOnly) end
+	self.controls.reset.enabled = function()
+		local overlay = self.guideBar.overlay
+		return not (overlay and (overlay.guideOnly or overlay.ascendancy))
+	end
 	self.treeVersions = { }
 	for _, num in ipairs(treeVersionList) do
 		local value = {
@@ -446,11 +453,15 @@ function TreeTabClass:UpdateGuideBar(viewPort)
 	end
 	stage.selIndex = source.selIndex
 	local overlay = bar.overlay
+	local home = self.build.home
+	local listVisible = home and home.active and home.page == "passives" and viewPort.x > 0
+	controls.guideAscendancy.label = guide.showAscendancy and "Arbre passif" or "Ascendance"
+	place(controls.guideAscendancy, 114, guide.ascendancy and not listVisible)
 	local only = overlay and overlay.guideOnly
 	controls.guideOnly.locked = only
 	controls.guideCompare.locked = not only
 	controls.guideToggle.label = overlay and "Masquer" or "Voir le trajet"
-	controls.guideNext.label = compact and "Prochain" or "Prochain point"
+	controls.guideNext.label = overlay and overlay.nextChoice and "Choix" or compact and "Prochain" or "Prochain point"
 	place(controls.guideOnly, compact and 88 or 102, overlay)
 	place(controls.guideCompare, compact and 119 or 142, overlay)
 	place(controls.guideFit, compact and 92 or 108, overlay)
@@ -506,7 +517,7 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 
 	local stage = self.controls.guideStage
 	local usingStage = stage.dropped or stage:IsMouseOver()
-	local preview = self.guideBar.overlay and self.guideBar.overlay.guideOnly
+	local preview = self.guideBar.overlay and (self.guideBar.overlay.guideOnly or self.guideBar.overlay.ascendancy)
 	for id, event in ipairs(inputEvents) do
 		if event.type == "KeyDown" and not usingStage then
 			if event.key == "z" and IsKeyDown("CTRL") and not preview then

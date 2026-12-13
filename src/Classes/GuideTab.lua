@@ -4,6 +4,7 @@ local coach = LoadModule("Modules/GuideCoach")
 local assistant = LoadModule("Modules/GuideAssistant")
 local guideText = LoadModule("Modules/GuideText")
 local passives = LoadModule("Modules/GuidePassives")
+local ascendancy = LoadModule("Modules/GuideAscendancy")
 local gemArt = LoadModule("Modules/GuideGemArt")
 local gemTooltip = LoadModule("Modules/GuideGemTooltip")
 local ui = main.ui
@@ -25,13 +26,24 @@ end
 local function restoreTrees(guide, previous)
 	if not previous or previous.url ~= guide.url then return end
 	for _, entry in ipairs(guide.variants) do
-		if not entry.passives or #entry.passives == 0 then
+		if not entry.passives or #entry.passives == 0 or not entry.ascendancies then
 			for _, old in ipairs(previous.variants) do
-				if old.name == entry.name and old.passives and #old.passives > 0 then
-					entry.passives = old.passives
-					entry.passiveSteps = old.passiveSteps
-					entry.alternatePriorities = old.alternatePriorities
-					entry.treeFallback = old.treeFallback or (previous.source == "builtin" and "Arbre intégré" or "Arbre en cache")
+				if old.name == entry.name then
+					if (not entry.passives or #entry.passives == 0) and old.passives and #old.passives > 0 then
+						entry.passives = old.passives
+						entry.passiveSteps = old.passiveSteps
+						entry.alternatePriorities = old.alternatePriorities
+						entry.treeFallback = old.treeFallback or (previous.source == "builtin" and "Arbre intégré" or "Arbre en cache")
+					end
+					-- An explicit empty list means the author removed this stage's
+					-- ascendancy. Only restore data missing from the response.
+					if not entry.ascendancies and old.ascendancies then
+						entry.ascendancies = old.ascendancies
+						entry.ascendancySteps = old.ascendancySteps
+						entry.ascendancyWeaponSets = old.ascendancyWeaponSets
+						entry.manifoldFirst = old.manifoldFirst
+						entry.ascendancyFallback = old.ascendancyFallback or (previous.source == "builtin" and "Guide intégré" or "En cache")
+					end
 					break
 				end
 			end
@@ -47,7 +59,8 @@ local function cachedGuide(url)
 	if type(guide) ~= "table" or guide.url ~= url or type(guide.variants) ~= "table" or not guide.variants[1] then return end
 	for _, variant in ipairs(guide.variants) do
 		if type(variant) ~= "table" or type(variant.name) ~= "string" or type(variant.skills) ~= "table" then return end
-		for _, field in ipairs({ "passives", "passiveSteps", "alternatePriorities" }) do
+		if variant.ascendancyWeaponSets and type(variant.ascendancyWeaponSets) ~= "table" then return end
+		for _, field in ipairs({ "passives", "passiveSteps", "alternatePriorities", "ascendancies", "ascendancySteps" }) do
 			local list = variant[field]
 			if list then
 				if type(list) ~= "table" or #list > 512 then return end
@@ -98,13 +111,16 @@ function GuideTab:GuideTab(build)
 	button("balance", "Mes points", function() passives.openBalance(self) end)
 	button("gems", "Gemmes", function() self.showPath = false end)
 	controls.gems.locked = function() return not self.showPath end
-	button("path", "Passifs", function() self.showPath = true end)
+	button("path", "Passifs", function() self:ShowAscendancy(false) end)
+	button("ascendancy", "Ascendance", function() self:ShowAscendancy(true) end)
+	controls.ascendancy.locked = function() return self.showPath and self.showAscendancy end
+	controls.ascendancy.tooltipText = "Voir les points et choix d’ascendance du guide pour cette étape."
 	button("priority", "Liste", function()
 		self.notesFirst = not self.notesFirst
 		if self.report then passives.refresh(self, self.build.importTab.characterRefresh) end
 	end)
 	controls.priority.tooltipText = "La liste de priorités et la note du guide diffèrent. Clique pour changer l'ordre."
-	controls.path.locked = function() return self.showPath end
+	controls.path.locked = function() return self.showPath and not self.showAscendancy end
 	controls.path.tooltipText = "Voir les prochains points de passif et les branches du guide."
 	button("tree", "Voir l'arbre", function() self:OpenGuideTree() end)
 	controls.tree.enabled = function() return self:HasTreeOverlay() end
@@ -131,8 +147,14 @@ function GuideTab:GuideTab(build)
 	button("switch", "Coach", function()
 		self.showChat = not self.showChat
 	end)
-	button("next", "Suite", function() self:Ask(self.showPath and "Mes prochains passifs ?" or "Quelle est ma prochaine étape ?") end)
-	button("supports", "Soutiens", function() self:Ask(self.showPath and "Combien de points libres ?" or "Quels soutiens me manquent ?") end)
+	button("next", "Suite", function() self:Ask(self.showPath and (self.showAscendancy and "Mon ascendance ?" or "Mes prochains passifs ?") or "Quelle est ma prochaine étape ?") end)
+	button("supports", "Soutiens", function()
+		if self.showPath and self.showAscendancy then
+			self:Ask("Combien de points d’ascendance ?")
+		else
+			self:Ask(self.showPath and "Combien de points libres ?" or "Quels soutiens me manquent ?")
+		end
+	end)
 	button("ai", "IA locale", function() self:ToggleAI() end)
 	controls.ai.tooltipText = "Utiliser un modèle déjà chargé dans LM Studio sur ce PC. Les réponses rapides fonctionnent aussi hors ligne."
 	controls.ai.locked = function() return self.model ~= nil end
@@ -179,19 +201,31 @@ function GuideTab:InvalidateReport()
 	self.report = nil
 	self.gemCard, self.gemHover = nil, nil
 	self.route = nil
+	self.ascendancy = nil
 	self.points = nil
 	self.controls.gemScroll:SetOffset(0)
 	self.controls.pathScroll:SetOffset(0)
 end
 
+function GuideTab:ShowAscendancy(enabled)
+	if enabled and not self.ascendancy then return end
+	self.showPath = true
+	self.showAscendancy = enabled
+	self.controls.pathScroll:SetOffset(0)
+	self.overlayEnabled = true
+	self.build.treeTab:FitGuide()
+end
+
 function GuideTab:HasTreeOverlay()
-	return self.route ~= nil and self.route.total > 0 and not self.closed
+	local plan = self.showAscendancy and self.ascendancy or self.route
+	return plan ~= nil and plan.total > 0 and not self.closed
 end
 
 function GuideTab:GetTreeOverlay()
 	if self.overlayEnabled and self:HasTreeOverlay() then
-		self.route.guideOnly = self.guideOnly == true or (self.guideOnly == nil and self.route.count == 0)
-		return self.route
+		local plan = self.showAscendancy and self.ascendancy or self.route
+		plan.guideOnly = self.guideOnly == true or (self.guideOnly == nil and plan.count == 0 and not plan.ascendancy)
+		return plan
 	end
 end
 
@@ -259,6 +293,7 @@ function GuideTab:OpenGuide(url)
 	self:SetFrequency(0)
 	self.overlayEnabled = false
 	self.guideOnly = nil
+	self.showAscendancy = false
 	self.url = url
 	self.history = { }
 	self.notesFirst = false
@@ -440,6 +475,11 @@ function GuideTab:Update()
 	self.refreshIdentity = refresh and refresh.id
 	self.revision = self.build.outputRevision
 	self.report = coach.compare(self.build, variant, snapshot)
+	self.ascendancy = ascendancy.calculate(self.build, self.guide, variant, snapshot)
+	if self.showAscendancy and not self.ascendancy then
+		self.showAscendancy = false
+		self.build.treeTab:FitGuide()
+	end
 	passives.refresh(self, refresh)
 	if not resetScroll then self.controls.pathScroll:SetOffset(offset) end
 end
@@ -485,8 +525,11 @@ end
 function GuideTab:Ask(question)
 	if self.thinking or not self.report or not question:match("%S") then return end
 	self.controls.question:SetText("")
-	local askTree = passives.matches(question)
-	local fallback = askTree and passives.answer(self, question:lower()) or coach.answer(self.report, question)
+	local q = question:lower()
+	local askAscendancy = q:find("ascend") or q:find("ascension") or q:find("master at arms") or q:find("manifold master")
+		or self.showPath and self.showAscendancy and q:find("point") and not q:find("passif")
+	local askTree = askAscendancy or passives.matches(question)
+	local fallback = askAscendancy and ascendancy.answer(self.ascendancy) or askTree and passives.answer(self, q) or coach.answer(self.report, question)
 	local history = copyTable(self.history)
 	self:Message(question, true)
 	if not self.model or askTree then
@@ -589,13 +632,15 @@ function GuideTab:Layout(viewPort)
 	place(controls.switch, width - 77, narrow and 96 or 14, 93, 26, compact)
 	if compact and not narrow then controls.character.x = width - 205 end
 	controls.switch.label = self.showChat and (self.showPath and "Passifs" or "Gemmes") or "Coach"
-	place(controls.balance, controls.character.x - 136, 14, 127, 28)
+	place(controls.balance, controls.character.x - 136, 14, 127, 28, not (self.showPath and self.showAscendancy))
 	controls.balance.enabled = self.points ~= nil
-	place(controls.gems, 31, top + 11, 92, 26, gems)
-	place(controls.path, 131, top + 11, 84, 26, gems)
+	place(controls.gems, 31, top + 11, 82, 26, gems)
+	place(controls.path, 119, top + 11, 74, 26, gems)
+	place(controls.ascendancy, 199, top + 11, 110, 26, gems and self.ascendancy ~= nil and left >= 430)
 	place(controls.filter, left - 83, top + 11, 82, 26, gems and not self.showPath)
 	place(controls.tree, left - 112, top + 11, 111, 26, gems and self.showPath)
-	place(controls.priority, 222, top + 11, 90, 26, gems and self.showPath and self.variant and self.variant.alternatePriorities ~= nil or false)
+	local priorityX = controls.ascendancy.shown and 315 or 199
+	place(controls.priority, priorityX, top + 11, 68, 26, gems and self.showPath and not self.showAscendancy and left >= priorityX + 185 and self.variant and self.variant.alternatePriorities ~= nil or false)
 	controls.priority.label = self.notesFirst and "Note" or "Liste"
 	place(controls.gemScroll, left + 1, top + 88, 13, height - 94, gems and not self.showPath)
 	place(controls.pathScroll, left + 1, top + 88, 13, height - 94, gems and self.showPath)
@@ -766,10 +811,13 @@ function GuideTab:DrawHomePanel(view, events, path)
 	local pane = { x = right, y = 0, w = w - right, h = h, shown = true }
 	self.gemPane = pane
 	if path then
-		place(c.balance, w - 147, 11, 132, 26)
+		local hasAsc = self.ascendancy ~= nil
+		place(c.path, 12, 11, 74, 26, hasAsc)
+		place(c.ascendancy, 92, 11, 112, 26, hasAsc)
+		place(c.balance, w - 124, 11, 112, 26, not self.showAscendancy)
 		c.balance.enabled = self.points ~= nil
 		local notes = self.variant and self.variant.alternatePriorities
-		place(c.priority, w - 232, 11, 78, 26, notes and w >= 370 or false)
+		place(c.priority, w - 198, 11, 68, 26, notes and not self.showAscendancy and w >= (hasAsc and 410 or 344) or false)
 		c.priority.label = self.notesFirst and "Note" or "Liste"
 		place(c.pathScroll, w - 14, 88, 13, h - 94)
 	elseif target then
@@ -805,8 +853,8 @@ function GuideTab:DrawHomePanel(view, events, path)
 	self:ProcessControlsInput(events, view)
 	self.hoveredPassive, self.hoveredRow, self.gemHover = nil, nil, nil
 	if path then
-		passives.draw(self, fill, text)
-		text(view.x + 15, view.y + 14, 19, ui.text, "À suivre", w - (c.priority.shown and 252 or 172), true)
+		if self.showAscendancy then ascendancy.draw(self, fill, text) else passives.draw(self, fill, text) end
+		if not self.ascendancy then text(view.x + 15, view.y + 14, 19, ui.text, "À suivre", w - (c.priority.shown and 226 or 152), true) end
 	elseif target then
 		self:DrawGems()
 		if split then text(view.x + right + 256, view.y + 15, 17, ui.text, "Guide", pane.w - 380, true) end
@@ -844,7 +892,9 @@ function GuideTab:DrawChat()
 		total = total + height + 10
 	end
 	if self.report then
-		if self.showPath then
+		if self.showPath and self.showAscendancy and self.ascendancy then
+			add("Ascendance du guide", ascendancy.answer(self.ascendancy), amber, self.ascendancy)
+		elseif self.showPath then
 			add("Prochain passif", self.route.nextStep or self.route.reason, amber, self.route)
 			add("Points disponibles", self.points.explanation, ui.accent, self.points)
 			if self.variant.alternatePriorities then
@@ -905,7 +955,8 @@ function GuideTab:Draw(viewPort, inputEvents)
 	self.gemHover = nil
 	self.hoveredPassive = nil
 	if self.gemPane.shown then
-		if self.showPath then passives.draw(self, fill, text) else self:DrawGems() end
+		if self.showPath and self.showAscendancy then ascendancy.draw(self, fill, text)
+		elseif self.showPath then passives.draw(self, fill, text) else self:DrawGems() end
 	end
 	if clicked and self.hoveredPassive then self:OpenGuideTree(self.hoveredPassive) end
 	if clicked and self.hoveredRow then

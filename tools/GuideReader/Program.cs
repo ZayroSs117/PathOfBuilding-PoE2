@@ -145,12 +145,14 @@ internal sealed class GuideReaderForm : Form
             variants.Add(result.GetProperty("variant"));
             previousSample = null;
             if (variants.Count < count) return;
-            var passives = await export.ReadAsync(webView.CoreWebView2, script, requestedUrl, result, variants);
+            var trees = await export.ReadAsync(webView.CoreWebView2, script, requestedUrl, result, variants);
             if (IsDisposed) return;
             icons.Save();
             WriteResult(new {
                 url = requestedUrl,
-                passives,
+                passives = trees?.Passives,
+                ascendancies = trees?.Ascendancies,
+                ascendancyWeaponSets = trees?.AscendancyWeaponSets,
                 title = result.TryGetProperty("title", out var title) ? title.GetString() : null,
                 author = result.TryGetProperty("author", out var author) ? author.GetString() : null,
                 updated = result.TryGetProperty("updated", out var updated) ? updated.GetString() : null,

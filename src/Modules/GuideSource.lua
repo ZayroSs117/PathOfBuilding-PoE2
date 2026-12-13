@@ -113,6 +113,10 @@ function source.builtin()
 		local tree = trees[entry.name]
 		entry.passives = tree.passives
 		entry.passiveSteps = tree.passiveSteps
+		entry.ascendancies = tree.ascendancies
+		entry.ascendancySteps = tree.ascendancySteps
+		entry.manifoldFirst = entry.name == "Lvl 23-46" or nil
+		if entry.name == "MY Character (Campaign End)" then entry.ascendancyWeaponSets = { ["46444"] = 1 } end
 		entry.alternatePriorities = tree.alternatePriorities
 	end
 	return guide
@@ -143,23 +147,29 @@ end
 
 -- The public .build export uses string IDs. Resolve a complete variant against
 -- PoB's tree, never passing a partial or mixed-version path to the coach.
-local nodeIds, indexedTree
-local function attachTree(target, entry, exported)
-	if type(exported) ~= "table" or #exported == 0 or #exported > 256 or #exported ~= entry.mainPoints then return end
+local nodeIds, ascendancyIds, indexedTree
+local function attachTree(target, entry, exported, ascendancy, weaponSets)
+	if type(exported) ~= "table" or #exported > (ascendancy and 64 or 256) then return end
+	if not ascendancy and (#exported == 0 or #exported ~= entry.mainPoints) then return end
 	local tree = main.tree[latestTreeVersion]
 	if not tree then return end
 	if indexedTree ~= tree then
-		nodeIds, indexedTree = { }, tree
+		nodeIds, ascendancyIds, indexedTree = { }, { }, tree
 		for id, node in pairs(tree.nodes) do
-			if node.stringId and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
-				nodeIds[node.stringId] = id
+			if node.stringId and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
+				local index = node.ascendancyName and ascendancyIds or nodeIds
+				index[node.stringId] = id
 			end
 		end
 	end
+	local index = ascendancy and ascendancyIds or nodeIds
+	local class
 	local passives, selected = { }, { }
 	for i, key in ipairs(exported) do
-		local id = nodeIds[key]
+		local id = index[key]
 		if not id or selected[id] then return end
+		if class and class ~= tree.nodes[id].ascendancyName then return end
+		class = tree.nodes[id].ascendancyName
 		passives[i], selected[id] = id, true
 	end
 	local function checkedPriorities(list)
@@ -171,9 +181,24 @@ local function attachTree(target, entry, exported)
 		end
 		return list
 	end
-	target.passives = passives
-	target.passiveSteps = checkedPriorities(entry.passiveSteps)
-	target.alternatePriorities = checkedPriorities(entry.alternatePriorities)
+	if ascendancy then
+		target.ascendancies = passives
+		target.ascendancySteps = checkedPriorities(entry.ascendancySteps)
+		target.manifoldFirst = entry.manifoldFirst == true or nil
+		if type(weaponSets) == "table" then
+			for i, key in ipairs(exported) do
+				local set = weaponSets[key]
+				if set == 1 or set == 2 or set == 3 then
+					target.ascendancyWeaponSets = target.ascendancyWeaponSets or { }
+					target.ascendancyWeaponSets[tostring(passives[i])] = set
+				end
+			end
+		end
+	else
+		target.passives = passives
+		target.passiveSteps = checkedPriorities(entry.passiveSteps)
+		target.alternatePriorities = checkedPriorities(entry.alternatePriorities)
+	end
 end
 
 function source.readBrowserGuide(result, url)
@@ -193,6 +218,10 @@ function source.readBrowserGuide(result, url)
 		local target = variant(name, { })
 		if type(result.passives) == "table" then
 			attachTree(target, entry, result.passives[name])
+		end
+		if type(result.ascendancies) == "table" then
+			local sets = type(result.ascendancyWeaponSets) == "table" and result.ascendancyWeaponSets[name]
+			attachTree(target, entry, result.ascendancies[name], true, sets)
 		end
 		for _, row in ipairs(entry.skills) do
 			if type(row) ~= "table" or type(row.supports) ~= "table" or #row.supports > 10 then return end
