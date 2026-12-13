@@ -99,6 +99,38 @@ describe("PoEAPI auth", function()
 		assert.are.equals(now, api.rateLimiter:NextRequestTime("character-list-request-limit-poe2", now))
 	end)
 
+	it("keeps the previous credentials on malformed or incomplete OAuth renewal responses", function()
+		local expiry = os.time() - 60
+		local api = new("PoEAPI"):PoEAPI("previous-token", "previous-refresh", expiry)
+		for _, invalid in ipairs({
+			{ }, { body = "<html>upstream unavailable" }, { body = '{"access_token":"partial"' },
+			{ body = '{"access_token":"partial","refresh_token":"rotated","expires_in":3600} invalid' },
+			{ body = '{"access_token":"partial","refresh_token":"","expires_in":3600}' },
+			{ body = '{"access_token":"partial","refresh_token":"rotated"}' },
+			{ body = '{"access_token":"partial","refresh_token":"rotated","expires_in":"invalid"}' },
+		}) do
+			launch.DownloadPage = function(_, url, callback)
+				assert.are.equal("https://www.pathofexile.com/oauth/token", url)
+				callback(invalid)
+			end
+			local function verify(download)
+				local called = false
+				download(function(body, errMsg, updateSettings)
+					assert.is_nil(body)
+					assert.are.equal("Invalid OAuth token response", errMsg)
+					assert.is_falsy(updateSettings)
+					called = true
+				end)
+				assert.is_true(called)
+				assert.are.equal("previous-token", api.authToken)
+				assert.are.equal("previous-refresh", api.refreshToken)
+				assert.are.equal(expiry, api.tokenExpiry)
+			end
+			verify(function(callback) api:DownloadCharacter("poe2", "TestCharacter", callback, true) end)
+			verify(function(callback) api:DownloadCharacterList("poe2", callback) end)
+		end
+	end)
+
 	it("refreshes an expired token and encodes Unicode names for background character imports", function()
 		local urls = { }
 		launch.DownloadPage = function(_, url, callback, params)

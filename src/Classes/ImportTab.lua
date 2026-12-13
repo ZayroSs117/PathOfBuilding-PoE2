@@ -65,7 +65,8 @@ function ImportTabClass:ImportTab(build)
 	end)
 
 	self.controls.logoutApiButton = new("ButtonControl"):ButtonControl({ "TOPRIGHT", self.controls.sectionCharImport, "TOPRIGHT" }, { -16, 19, 88, 23 }, "Sign out", function()
-		self:StopCharacterRefresh()
+		self:StopCharacterRefresh(nil, "stop")
+		self.manualCharacterSnapshot = nil
 		main.lastToken = nil
 		main.api.authToken = nil
 		main.lastRefreshToken = nil
@@ -80,7 +81,7 @@ function ImportTabClass:ImportTab(build)
 		return (self.charImportMode == "SELECTCHAR" or self.charImportMode == "GETACCOUNTNAME") and main.api.authToken ~= nil
 	end
 	self.controls.logoutApiButton.enabled = function()
-		return not self.characterRefreshPending
+		return not self.characterRefreshPending and not self.authCheckPending
 	end
 
 	self.controls.characterImportAnchor = new("Control"):Control({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 16, 57, 200, 16 })
@@ -115,6 +116,9 @@ function ImportTabClass:ImportTab(build)
 	self.controls.authenticateButton.shown = function()
 		return self.charImportMode == "AUTHENTICATION"
 	end
+	self.controls.authenticateButton.enabled = function()
+		return not self.authCheckPending
+	end
 
 	-- Stage: fetch characters
 	self.controls.accountNameHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 0, 16 }, main.ui.muted.."Realm")
@@ -135,8 +139,17 @@ function ImportTabClass:ImportTab(build)
 	end
 	self.controls.charSelectLeagueLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelectHeader, "TOPLEFT" }, { 442, 0, 0, 16 }, main.ui.muted.."League")
 	self.controls.charSelectLeague = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.charSelectLeagueLabel, "BOTTOMLEFT" }, { 0, 6, 206, 22 }, nil, function(index, value)
+		if value.loadCharacters then
+			self:StopCharacterRefresh(nil, "stop")
+			self.controls.charSelectLeague.selIndex = 1
+			self:DownloadCharacterList()
+			return
+		end
 		self:BuildCharacterList(value.league)
 	end)
+	self.controls.charSelectLeague.enabled = function()
+		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending and not self.authCheckPending
+	end
 	self.controls.charSelect = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.charSelectHeader, "BOTTOMLEFT" }, { 0, 6, 426, 22 })
 	self.controls.charSelect.enabled = function()
 		return self.charImportMode == "SELECTCHAR"
@@ -152,7 +165,7 @@ function ImportTabClass:ImportTab(build)
 		end
 	end)
 	self.controls.charImportTree.enabled = function()
-		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending
+		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending and not self.authCheckPending
 	end
 	self.controls.charImportTree.fontSize = 16
 	self.controls.charImportTreeClearJewels = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportTree, "RIGHT" }, { 18, 0, 19 }, "Delete jewels", nil, "Delete all existing jewels when importing.", true)
@@ -161,7 +174,7 @@ function ImportTabClass:ImportTab(build)
 		self:DownloadItems()
 	end)
 	self.controls.charImportItems.enabled = function()
-		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending
+		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending and not self.authCheckPending
 	end
 	self.controls.charImportItems.fontSize = 16
 	self.controls.charImportItemsClearSkills = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 18, 0, 19 }, "Delete skills", nil, "Delete all existing skills when importing.", true)
@@ -588,23 +601,38 @@ function ImportTabClass:RefreshBuildPlannerSets()
 	self.controls.buildPlannerItemSet:SetSel(1)
 end
 function ImportTabClass:RefreshAuthStatus()
-	if self.characterRefresh or self.characterRefreshPending then
+	if self.characterRefresh or self.characterRefreshPending or self.authCheckPending then
 		return
 	end
-	main.api:ValidateAuth(function(valid, updateSettings)
-			if valid then
-				if self.charImportMode == "AUTHENTICATION" then
-					self.charImportMode = "GETACCOUNTNAME"
-					self.charImportStatus = "Authenticated"
+	-- The constructor can already be renewing an expired OAuth grant when
+	-- Build asks us to resume. Never send the same refresh token twice.
+	self.authCheckPending = true
+	main.api:ValidateAuth(function(valid, updateSettings, authError)
+		self.authCheckPending = false
+		if updateSettings then self:SaveApiSettings() end
+		local refresh = self.characterRefresh
+		if refresh then
+			if not valid then
+				if not authError or authError == "Response code: 400" then
+					main.api:ResetDetails()
+					authError = main.api.ERROR_NO_AUTH
 				end
-				if updateSettings then
-					self:SaveApiSettings()
-				end
-			else
-				self.charImportMode = "AUTHENTICATION"
-				self.charImportStatus = colorCodes.WARNING.."Not authenticated"
+				refresh.nextAt = GetTime() + refresh.seconds * 1000
+				self:ApplyCharacterRefresh(refresh, nil, authError)
 			end
-		end)
+		elseif authError and authError ~= "Response code: 400" and authError ~= "Response code: 401" and authError ~= "Response code: 403" then
+			self.charImportMode = "GETACCOUNTNAME"
+			self.charImportStatus = colorCodes.WARNING..menu.text("Connection interrupted. Try again.", "Connexion interrompue. Réessaie.")
+		elseif valid then
+			if self.charImportMode == "AUTHENTICATION" then
+				self.charImportMode = "GETACCOUNTNAME"
+				self.charImportStatus = "Authenticated"
+			end
+		else
+			self.charImportMode = "AUTHENTICATION"
+			self.charImportStatus = colorCodes.WARNING.."Not authenticated"
+		end
+	end, 15)
 end
 
 function ImportTabClass:SaveApiSettings()
@@ -868,7 +896,7 @@ function ImportTabClass:DownloadCharacter(callback)
 	if not selected or self.characterRefreshPending then
 		return
 	end
-	self:StopCharacterRefresh()
+	self:StopCharacterRefresh(nil, "stop")
 	self.charImportMode = "IMPORTING"
 	self.charImportStatus = "Retrieving character data..."
 	local realm = realmList[self.controls.accountRealm.selIndex]
@@ -902,40 +930,115 @@ function ImportTabClass:DownloadCharacter(callback)
 			self.charImportStatus = colorCodes.NEGATIVE.."Error processing character data, try again later."
 			return
 		end
+		if charSelect:GetSelValue() ~= selected or charData.id ~= selected.char.id or charData.name ~= selected.char.name then
+			self.charImportStatus = colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue."
+			return
+		end
+		if self.lastCharacterHash ~= common.sha1(selected.char.name) then self.manualCharacterSnapshot = nil end
 		self.lastCharacterHash = common.sha1(selected.char.name)
 		self.lastLeague = charData.league or self.lastLeague
-		if charSelect:GetSelValue() == selected then
-			local league = self.controls.charSelectLeague:GetSelValue()
-			charSelect.list[charSelect.selIndex] = characterListEntry(charData, league and league.league, self.build.latestTree)
-		end
+		local league = self.controls.charSelectLeague:GetSelValue()
+		charSelect.list[charSelect.selIndex] = characterListEntry(charData, league and league.league, self.build.latestTree)
 		callback(charData)
 	end)
 end
 
-function ImportTabClass:SetCharacterRefresh(seconds)
-	self:StopCharacterRefresh()
-	local selected = self.controls.charSelect:GetSelValue()
-	if seconds == 0 or self.charImportMode ~= "SELECTCHAR" or not selected then
-		return
+-- These are the only fields the local preference store needs. Never pass a
+-- token, API payload, UI control or build reference to its callback.
+local function notifyRefresh(self, event, refresh)
+	if event and refresh and self.build.OnCharacterRefreshChanged then
+		self.build:OnCharacterRefreshChanged(event, {
+			id = refresh.id, name = refresh.name, seconds = refresh.seconds,
+		})
 	end
+end
+
+local function startRefresh(self, char, seconds)
 	self.controls.charRefreshInterval:SelByValue(seconds, "seconds")
 	self.characterRefresh = {
 		seconds = seconds,
 		nextAt = GetTime(),
-		name = selected.char.name,
-		id = selected.char.id,
+		name = char.name,
+		id = char.id,
 		realm = realmList[self.controls.accountRealm.selIndex].realmCode,
 		spec = self.build.spec,
 		itemSet = self.build.itemsTab.activeItemSet,
 		skillSet = self.build.skillsTab.socketGroupList,
 	}
-	self.characterRefreshStatus = "Starting auto refresh for "..selected.char.name.."..."
+	self.manualCharacterSnapshot = nil
+	self.characterRefreshState = "starting"
+	self.characterRefreshStatus = "Starting auto refresh for "..char.name.."..."
 end
 
-function ImportTabClass:StopCharacterRefresh(status)
+-- Only resume into the dedicated build opened for this preference. The name
+-- locates the character on GGG's API, the immutable ID verifies its identity.
+function ImportTabClass:ResumeCharacterRefresh(choice)
+	if type(choice) ~= "table" or type(choice.id) ~= "string" or choice.id == ""
+		or type(choice.name) ~= "string" or choice.name == "" or (choice.seconds ~= 30 and choice.seconds ~= 60)
+		or self.characterRefresh or self.characterRefreshPending or self.charImportMode == "IMPORTING"
+		or self.charImportMode == "DOWNLOADCHARLIST" then return false end
+	local selected = self.controls.charSelect:GetSelValue()
+	if self.build.cachedCharacterId and self.build.cachedCharacterId ~= choice.id
+		or self.lastCharacterHash and self.lastCharacterHash ~= common.sha1(choice.name)
+		or selected and (selected.char.name ~= choice.name or selected.char.id ~= choice.id) then
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue.", "mismatch", choice)
+		return false
+	end
+	if not main.api.authToken or not main.api.refreshToken then
+		self.charImportMode = "AUTHENTICATION"
+		self.charImportStatus = colorCodes.WARNING.."Not authenticated"
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Sign in again to continue.", "auth", choice)
+		return false
+	end
+	self.controls.accountRealm:SelByValue("PoE2", "id")
+	if not selected then
+		local char = { id = choice.id, name = choice.name }
+		self.lastCharList = { char }
+		self.controls.charSelectLeague:SetList({
+			{ label = menu.text("Current character", "Personnage actuel") },
+			{ label = menu.text("Load all characters", "Charger la liste"), loadCharacters = true },
+		})
+		self.controls.charSelectLeague.selIndex = 1
+		self.controls.charSelect:SetList({ { label = char.name, char = char } })
+		self.controls.charSelect.selIndex = 1
+	end
+	self.charImportMode = "SELECTCHAR"
+	self.charImportStatus = "Retrieving character data..."
+	startRefresh(self, choice, choice.seconds)
+	return true
+end
+
+function ImportTabClass:SetCharacterRefresh(seconds)
+	if seconds == 0 then
+		self:StopCharacterRefresh(nil, "stop")
+		return true
+	end
+	local selected = self.controls.charSelect:GetSelValue()
+	if (seconds ~= 30 and seconds ~= 60) or self.charImportMode ~= "SELECTCHAR" or not selected
+		or not selected.char.id or not selected.char.name then return false end
+	local refresh = self.characterRefresh
+	if refresh and self:CharacterRefreshMatches(refresh) then
+		if refresh.seconds == seconds then return true end
+		self.controls.charRefreshInterval:SelByValue(seconds, "seconds")
+		refresh.seconds = seconds
+		if refresh.lastRequestAt then
+			refresh.nextAt = m_max(refresh.retryAt or 0, refresh.lastRequestAt + seconds * 1000)
+		end
+	else
+		startRefresh(self, selected.char, seconds)
+	end
+	notifyRefresh(self, "start", self.characterRefresh)
+	return true
+end
+
+-- A build shutdown uses no event. It must not be confused with pressing Off.
+function ImportTabClass:StopCharacterRefresh(status, event, source)
+	local refresh = source or self.characterRefresh
 	self.characterRefresh = nil
 	self.controls.charRefreshInterval.selIndex = 1
 	self.characterRefreshStatus = status
+	self.characterRefreshState = event == "auth" and "auth" or event == "mismatch" and "mismatch" or "stopped"
+	notifyRefresh(self, event, refresh)
 end
 
 function ImportTabClass:CharacterRefreshMatches(refresh)
@@ -947,11 +1050,11 @@ end
 
 function ImportTabClass:UpdateCharacterRefresh()
 	local refresh = self.characterRefresh
-	if not refresh or main.newMode then
+	if not refresh or main.newMode or self.authCheckPending then
 		return
 	end
 	if not self:CharacterRefreshMatches(refresh) then
-		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.")
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.", "mismatch")
 		return
 	end
 	local now = GetTime()
@@ -960,39 +1063,88 @@ function ImportTabClass:UpdateCharacterRefresh()
 	end
 
 	self.characterRefreshPending = true
+	self.characterRefreshState = "syncing"
+	refresh.lastRequestAt = now
+	refresh.retryAt = nil
 	refresh.nextAt = now + refresh.seconds * 1000
 	main.api:DownloadCharacter(refresh.realm, refresh.name, function(body, errMsg, updateSettings)
 		self.characterRefreshPending = false
 		if updateSettings then
 			self:SaveApiSettings()
 		end
-		if self.characterRefresh ~= refresh or main.newMode then
+		if self.characterRefresh ~= refresh or main.newMode or self.build.importTab ~= self or main.mode ~= "BUILD" then
 			return
 		end
 		if not self:CharacterRefreshMatches(refresh) then
-			self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.")
+			self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped after changing character or build set.", "mismatch")
 			return
 		end
 		self:ApplyCharacterRefresh(refresh, body, errMsg)
 	end, true)
 end
 
+-- Keep item icons, sockets and other raw fields before PoB normalises them.
+-- This table lives on the import tab only, never in the build XML.
+local function characterSnapshot(char)
+	return {
+		level = char.level, class = char.class, league = char.league,
+		passives = char.passives, equipment = char.equipment, skills = char.skills, jewels = char.jewels,
+		inventory = type(char.inventory) == "table" and char.inventory or nil,
+	}
+end
+
+local function validHashes(hashes)
+	if type(hashes) ~= "table" then return false end
+	for index, id in pairs(hashes) do
+		if type(index) ~= "number" or type(id) ~= "number" or id < 0 or id % 1 ~= 0 then return false end
+	end
+	return true
+end
+
+local function validCharacterData(char)
+	if not char or type(char.level) ~= "number" or char.level < 1 or char.level > 100 or char.level % 1 ~= 0
+		or type(char.name) ~= "string" or type(char.id) ~= "string" or type(char.class) ~= "string"
+		or type(char.passives) ~= "table" or not validHashes(char.passives.hashes) then return false end
+	for _, field in ipairs({ "specialisations", "skill_overrides", "quest_stats" }) do
+		if char.passives[field] ~= nil and type(char.passives[field]) ~= "table" then return false end
+	end
+	for set, hashes in pairs(char.passives.specialisations or { }) do
+		if type(set) ~= "string" or not set:match("^set[123]$") or not validHashes(hashes) then return false end
+	end
+	for _, line in ipairs(char.passives.quest_stats or { }) do
+		if type(line) ~= "string" then return false end
+	end
+	for id, override in pairs(char.passives.skill_overrides or { }) do
+		if not tonumber(id) or type(override) ~= "table" then return false end
+	end
+	for _, field in ipairs({ "equipment", "skills", "jewels" }) do
+		if char[field] == nil then char[field] = { } end
+		if type(char[field]) ~= "table" then return false end
+		for i, item in pairs(char[field]) do
+			if type(i) ~= "number" or type(item) ~= "table" or type(item.typeLine) ~= "string" then return false end
+		end
+	end
+	return true
+end
+
 function ImportTabClass:ApplyCharacterRefresh(refresh, body, errMsg)
-	if errMsg == main.api.ERROR_NO_AUTH or errMsg == "Response code: 401" then
+	self.characterRefreshState = "waiting"
+	if errMsg == main.api.ERROR_NO_AUTH or errMsg == "Response code: 401" or errMsg == "Response code: 403" then
 		if errMsg ~= main.api.ERROR_NO_AUTH then
 			main.api:ResetDetails()
 		end
-		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Sign in again to continue.")
 		self.charImportMode = "AUTHENTICATION"
 		self.charImportStatus = colorCodes.WARNING.."Not authenticated"
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Sign in again to continue.", "auth")
 		return
 	elseif errMsg == "Response code: 429" then
 		local wait = type(body) == "number" and m_max(0, body - os.time()) or 0
-		refresh.nextAt = m_max(refresh.nextAt, GetTime() + wait * 1000)
+		refresh.retryAt = GetTime() + wait * 1000
+		refresh.nextAt = m_max(refresh.nextAt, refresh.retryAt)
 		self.characterRefreshStatus = colorCodes.WARNING.."Waiting for the Path of Exile API rate limit."
 		return
-	elseif errMsg and errMsg:match("^Response code: 4%d%d$") then
-		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. The API rejected the request ("..errMsg..").")
+	elseif errMsg and errMsg:match("^Response code: 4%d%d$") and errMsg ~= "Response code: 408" and errMsg ~= "Response code: 425" then
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue.", "mismatch")
 		return
 	elseif errMsg then
 		self.characterRefreshStatus = colorCodes.WARNING.."Character refresh failed. Retrying automatically."
@@ -1000,38 +1152,25 @@ function ImportTabClass:ApplyCharacterRefresh(refresh, body, errMsg)
 	end
 
 	local charData = decodeCharacter(body)
-	local passives = charData and charData.passives
-	if type(passives) ~= "table" or type(passives.hashes) ~= "table" or type(charData.level) ~= "number" then
-		self.characterRefreshStatus = colorCodes.WARNING.."Incomplete character data. Retrying automatically."
+	if charData and (charData.name and charData.name ~= refresh.name or charData.id and charData.id ~= refresh.id) then
+		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue.", "mismatch")
 		return
 	end
-	if charData.name ~= refresh.name or charData.id ~= refresh.id then
-		self:StopCharacterRefresh(colorCodes.WARNING.."Auto refresh stopped. Reselect your character to continue.")
+	if not validCharacterData(charData) then
+		self.characterRefreshStatus = colorCodes.WARNING.."Incomplete character data. Retrying automatically."
 		return
 	end
 	local tree = self.build.latestTree
 	if not (tree.classNameMap[charData.class] or tree.ascendNameMap[charData.class] or tree.internalAscendNameMap[charData.class]) then
-		self:StopCharacterRefresh(colorCodes.WARNING.."This version of Path of Building does not recognise the character's class.")
+		self:StopCharacterRefresh(colorCodes.WARNING.."This version of Path of Building does not recognise the character's class.", "mismatch")
 		return
 	end
-	for _, key in ipairs({ "equipment", "skills", "jewels" }) do
-		if charData[key] == nil then
-			charData[key] = { }
-		elseif type(charData[key]) ~= "table" then
-			self.characterRefreshStatus = colorCodes.WARNING.."Incomplete character data. Retrying automatically."
-			return
-		end
-	end
-	local snapshot = {
-		level = charData.level,
-		class = charData.class,
-		league = charData.league,
-		passives = passives,
-		equipment = charData.equipment,
-		skills = charData.skills,
-		jewels = charData.jewels,
-	}
-	if not (tableDeepEquals(snapshot, refresh.snapshot) and tableDeepEquals(refresh.snapshot, snapshot)) then
+	local first = not refresh.snapshot
+	local snapshot = characterSnapshot(charData)
+	-- Backpack-only changes do not warrant reimporting the active PoB tree.
+	local previous = refresh.snapshot and characterSnapshot(refresh.snapshot)
+	if previous then previous.inventory = snapshot.inventory end
+	if not (tableDeepEquals(snapshot, previous) and tableDeepEquals(previous, snapshot)) then
 		refresh.snapshot = copyTable(snapshot)
 		self:ImportPassiveTreeAndJewels(charData, true)
 		local _, unrecognisedGems = self:ImportItemsAndSkills(charData, true)
@@ -1047,6 +1186,8 @@ function ImportTabClass:ApplyCharacterRefresh(refresh, body, errMsg)
 		local league = self.controls.charSelectLeague:GetSelValue()
 		local charSelect = self.controls.charSelect
 		charSelect.list[charSelect.selIndex] = characterListEntry(charData, league and league.league, tree)
+	elseif not (tableDeepEquals(snapshot.inventory, refresh.snapshot.inventory) and tableDeepEquals(refresh.snapshot.inventory, snapshot.inventory)) then
+		refresh.snapshot = copyTable(snapshot)
 	end
 	local status = s_format("Level %d - checked at %s", charData.level, os.date("%H:%M:%S"))
 	refresh.checkedAt = os.time()
@@ -1055,6 +1196,8 @@ function ImportTabClass:ApplyCharacterRefresh(refresh, body, errMsg)
 		status = status..s_format(" (%d unrecognised gem%s)", count, count == 1 and "" or "s")
 	end
 	self.characterRefreshStatus = status
+	self.characterRefreshState = "ready"
+	if first then notifyRefresh(self, "success", refresh) end
 end
 
 function ImportTabClass:DownloadPassiveTree()
@@ -1345,6 +1488,7 @@ local function applySocketGroupReimportState(socketGroup, state)
 end
 
 function ImportTabClass:ImportItemsAndSkills(charData, autoRefresh)
+	if not autoRefresh then self.manualCharacterSnapshot = copyTable(characterSnapshot(charData)) end
 	if autoRefresh or self.controls.charImportItemsClearItems.state then
 		for _, slot in pairs(self.build.itemsTab.slots) do
 			if slot.selItemId ~= 0 and not slot.nodeId then

@@ -1,11 +1,33 @@
-# Suivre un personnage dans PoB 2
+# Mon personnage dans PoB 2
+
+L'accueil regroupe le suivi dans quatre vues. Pour y accéder depuis l'interface classique, clique sur **Mon personnage** ou utilise **Ctrl + 0**. Clique sur **PoB avancé** pour retrouver l'éditeur et les calculs.
+
+| Vue | Ce que tu peux faire |
+|---|---|
+| **Mon perso** | Clique sur un objet pour lire ses bonus. **Jeu 1** et **Jeu 2** montrent tes armes principales et secondaires. Le choix sert à prévisualiser le matériel. Les statistiques restent celles du jeu actif dans PoB. |
+| **Passifs** | Clique sur une ligne à gauche pour localiser le point sur l'arbre. **Guide seul** affiche le parcours en or. **Avec mon perso** compare tes passifs au guide. Sur une petite fenêtre, bascule entre **Liste** et **Arbre**. |
+| **Gemmes** | Regarde les compétences et les soutiens équipés à gauche, puis les objectifs à droite. Clique sur **Actions** pour isoler les changements, puis sur une ligne du guide pour afficher les détails. Sur une petite fenêtre, utilise **Mes gemmes** et **Guide**. |
+| **Coach** | Pose une question sur les gemmes ou les prochains points. Le coach utilise la même étape que les deux vues précédentes. |
+
+### Démarrage et suivi
+
+1. Clique en haut à droite sur **Suivi** ou **Connexion**. Autorise Path of Exile si nécessaire et utilise **Choisir mon personnage**. La fréquence initiale est de 60 secondes.
+2. Dans **Suivi**, règle séparément la fréquence du personnage et celle du guide. **En pause** arrête le suivi du personnage. **Manuel** arrête les vérifications automatiques du guide. Tu peux conserver le palier **Auto** pour suivre ton niveau.
+3. La prochaine ouverture normale restaure une copie de travail dédiée au personnage suivi. Une fois la réponse de PoE reçue, le nom et l'identifiant doivent correspondre avant que PoB actualise l'équipement, les gemmes et les passifs. Les liens de build ouverts explicitement gardent la priorité.
+4. En cas de coupure, la dernière copie enregistrée reste consultable et le suivi réessaie. L'heure de la dernière lecture s'affiche après une réponse valide. Si Path of Exile exige une nouvelle autorisation, passe par **Connexion**. Le renouvellement automatique dépend de la [durée de validité de l'autorisation de GGG](https://www.pathofexile.com/developer/docs/authorization).
+
+La [documentation de l'API](https://www.pathofexile.com/developer/docs/reference#type-Character) réserve le contenu du sac à dos à PoE 1. Pour PoE 2, tu vois l'équipement, les flacons et les charmes transmis. PoB utilise les icônes publiques des objets quand elles sont disponibles et des silhouettes locales sinon.
+
+La sélection du personnage, les fréquences et la copie de travail restent dans le dossier local **GuideCache**. Les images des objets sont mises en cache dans **EquipmentIcons**. Le fichier de suivi ne contient aucun jeton de connexion. Garde une copie séparée de tes simulations avant d'activer le suivi dans un build avancé.
+
+## Utiliser l'interface avancée
 
 Dans **Options → Menu language / Langue**, choisis **Français** pour les menus principaux du build et l'import du personnage. **English** rétablit les menus d'origine. Le coach reste en français et les noms du jeu en anglais. Le reste de ce guide reprend les libellés anglais par défaut.
 
 1. Sauvegarde une copie de ton build si tu y testes du matériel ou des passifs. **Auto Refresh** réimporte les données du personnage dans les ensembles actifs du build ouvert. Il ne modifie rien en jeu.
 2. Dans **Import/Export Build**, autorise PoB sur le site de Path of Exile, sélectionne ton personnage et choisis **60 seconds** dans **Auto Refresh**. L'heure de la dernière lecture s'affiche après la première réponse. Les données du jeu peuvent arriver en décalé.
 3. Ouvre **Guide & coach** avec **Ctrl + 8**. Garde **Auto** pour suivre ton niveau ou choisis une étape pour préparer la suite. Le bouton **Ronarray** permet de remplacer le lien du guide.
-4. Quand le suivi du personnage est actif, ouvrir **Guide & coach** lance aussi la lecture de Ronarray toutes les **60 s**. En haut à droite, choisis **30 s**, **60 s** ou **Manuel** pour régler le guide indépendamment du personnage. La fenêtre réduite du lecteur doit rester ouverte. Les deux suivis continuent sur les autres onglets du même build et sont à réactiver à la prochaine session.
+4. Quand le suivi du personnage est actif, ouvrir **Guide & coach** lance aussi la lecture de Ronarray toutes les **60 s** par défaut. En haut à droite, choisis **30 s**, **60 s** ou **Manuel** pour régler le guide indépendamment du personnage. La fenêtre réduite du lecteur doit rester ouverte. Les deux suivis continuent sur les autres onglets du même build.
 
 ## Suivre le trajet de Ronarray
 

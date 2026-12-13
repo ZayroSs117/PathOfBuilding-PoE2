@@ -8,6 +8,8 @@ describe("Character auto refresh", function()
 	local originalOsTime
 	local now
 	local requests
+	local originalApi, originalSave, originalPage, originalHook, originalTokens
+	local events
 	local character = { name = "テスト剣士", id = "test-a", class = "Duelist", league = "Test", level = 27 }
 	local other = { name = "OtherCharacter", id = "test-b", class = "Warrior", league = "Test", level = 12 }
 
@@ -44,6 +46,17 @@ describe("Character auto refresh", function()
 		requests[index].callback(dkjson.encode({ character = char }))
 	end
 
+	local function choice(seconds)
+		return { id = character.id, name = character.name, seconds = seconds or 60 }
+	end
+
+	local function freshSelection()
+		importTab.charImportMode = "AUTHENTICATION"
+		importTab.lastCharList = nil
+		importTab.controls.charSelect:SetList({ })
+		importTab.controls.charSelectLeague:SetList({ })
+	end
+
 	before_each(function()
 		newBuild()
 		main = __mainObject__.main
@@ -62,6 +75,16 @@ describe("Character auto refresh", function()
 		originalOsTime = os.time
 		_G.GetTime = function() return now end
 		os.time = function() return 1800000000 + math.floor(now / 1000) end
+		originalApi, originalSave, originalPage = main.api, main.SaveSettings, launch.DownloadPage
+		originalTokens = { main.lastToken, main.lastRefreshToken, main.tokenExpiry }
+		main.api = new("PoEAPI"):PoEAPI("fixture-access", "fixture-refresh", os.time() + 3600)
+		main.SaveSettings = function() end
+		launch.DownloadPage = function() error("Unexpected network request") end
+		events = { }
+		originalHook = build.OnCharacterRefreshChanged
+		build.OnCharacterRefreshChanged = function(_, event, preference)
+			table.insert(events, { event, preference })
+		end
 		originalDownload = main.api.DownloadCharacter
 		main.api.DownloadCharacter = function(_, realm, name, callback, background)
 			assert.are.equal("poe2", realm)
@@ -74,7 +97,9 @@ describe("Character auto refresh", function()
 	after_each(function()
 		_G.GetTime = originalGetTime
 		os.time = originalOsTime
-		main.api.DownloadCharacter = originalDownload
+		main.api, main.SaveSettings, launch.DownloadPage = originalApi, originalSave, originalPage
+		main.lastToken, main.lastRefreshToken, main.tokenExpiry = originalTokens[1], originalTokens[2], originalTokens[3]
+		build.OnCharacterRefreshChanged = originalHook
 	end)
 
 	it("updates a Duelist from one request while another tab is open", function()
@@ -162,6 +187,13 @@ describe("Character auto refresh", function()
 		respond(3, incomplete)
 		assert.are.equal(27, build.characterLevel)
 		assert.matches("Incomplete character data", importTab.characterRefreshStatus)
+		now = 135000
+		importTab:UpdateCharacterRefresh()
+		local malformed = snapshot(30)
+		malformed.passives.hashes = { unexpected = 39383 }
+		respond(4, malformed)
+		assert.are.equal(27, build.characterLevel)
+		assert.are.equal("waiting", importTab.characterRefreshState)
 	end)
 
 	it("discards a pending response when the user changes build sets", function()
@@ -186,5 +218,214 @@ describe("Character auto refresh", function()
 		assert.matches("1 unrecognised gem", importTab.characterRefreshStatus)
 		assert.are.equal(originalPopupCount, #main.popups)
 		assert.are.equal(2, #build.skillsTab.socketGroupList[1].gemList)
+	end)
+
+	it("resumes the exact character with only one background request and preserves a raw backpack snapshot", function()
+		freshSelection()
+		local saved = choice()
+		assert.is_true(importTab:ResumeCharacterRefresh(saved))
+		assert.are.equal("starting", importTab.characterRefreshState)
+		assert.are.equal(character.id, importTab.controls.charSelect:GetSelValue().char.id)
+		assert.are.equal(3, importTab.controls.charRefreshInterval.selIndex)
+		assert.are.equal(0, #events)
+		importTab:UpdateCharacterRefresh()
+		assert.are.equal("syncing", importTab.characterRefreshState)
+		local data = snapshot(27)
+		data.equipment[1].icon = "https://example.invalid/equipped-icon"
+		data.inventory = { { icon = "https://example.invalid/backpack-only", x = 1, y = 2 } }
+		respond(1, data)
+		assert.are.equal("ready", importTab.characterRefreshState)
+		assert.are.same({ { "success", choice() } }, events)
+		local refresh = importTab.characterRefresh
+		assert.are.same(data.equipment, refresh.snapshot.equipment)
+		assert.are.same(data.inventory, refresh.snapshot.inventory)
+		assert.is_nil(refresh.snapshot.id)
+		local socketGroup = build.skillsTab.socketGroupList[1]
+		assert.is_true(importTab:SetCharacterRefresh(30))
+		assert.are.equal(refresh, importTab.characterRefresh)
+		assert.are.same({ "start", choice(30) }, events[2])
+		now = 30000
+		importTab:UpdateCharacterRefresh()
+		data.inventory[1].x = 5
+		respond(2, data)
+		assert.are.equal(socketGroup, build.skillsTab.socketGroupList[1])
+		assert.are.equal(5, refresh.snapshot.inventory[1].x)
+		assert.are.equal(2, #events)
+		local xml = build:SaveDB("code")
+		for _, secret in ipairs({ "fixture-access", "fixture-refresh", "backpack-only", character.id }) do
+			assert.is_nil(xml:find(secret, 1, true))
+		end
+	end)
+
+	it("waits for the initial OAuth renewal before downloading without starting a second exchange", function()
+		freshSelection()
+		main.api.tokenExpiry = os.time() - 1
+		main.api.DownloadCharacter = originalDownload
+		local renew, calls
+		calls = 0
+		launch.DownloadPage = function(_, url, callback, options)
+			calls = calls + 1
+			assert.are.equal(15, options.timeout)
+			if url == "https://www.pathofexile.com/oauth/token" then
+				assert.is_nil(renew)
+				renew = callback
+			else
+				assert.are.equal("Authorization: Bearer renewed", options.header)
+				callback({ header = "HTTP/2 200\r\n", body = dkjson.encode({ character = snapshot(29) }) })
+			end
+		end
+		importTab:RefreshAuthStatus()
+		assert.is_true(importTab:ResumeCharacterRefresh(choice(30)))
+		importTab:UpdateCharacterRefresh()
+		assert.are.equal(1, calls)
+		renew({ body = '{"access_token":"renewed","refresh_token":"rotated","expires_in":3600}' })
+		importTab:UpdateCharacterRefresh()
+		assert.are.equal(2, calls)
+		assert.are.equal("rotated", main.lastRefreshToken)
+		assert.are.equal(29, build.characterLevel)
+		assert.are.same({ { "success", choice(30) } }, events)
+	end)
+
+	it("retains the selection through a timeout, a server error, rate limiting and an incomplete response", function()
+		assert.is_true(importTab:ResumeCharacterRefresh(choice()))
+		importTab:UpdateCharacterRefresh()
+		requests[1].callback(nil, "Response code: 408")
+		assert.are.equal("waiting", importTab.characterRefreshState)
+		now = 60000
+		importTab:UpdateCharacterRefresh()
+		requests[2].callback(nil, "Response code: 503")
+		now = 120000
+		importTab:UpdateCharacterRefresh()
+		requests[3].callback(os.time() + 75, "Response code: 429")
+		assert.is_true(importTab:SetCharacterRefresh(30))
+		now = 194999
+		importTab:UpdateCharacterRefresh()
+		assert.are.equal(3, #requests)
+		now = 195000
+		importTab:UpdateCharacterRefresh()
+		respond(4, { name = character.name })
+		assert.are.equal("waiting", importTab.characterRefreshState)
+		assert.are.same({ { "start", choice(30) } }, events)
+		now = 225000
+		importTab:UpdateCharacterRefresh()
+		respond(5, snapshot(31))
+		assert.are.equal("ready", importTab.characterRefreshState)
+		assert.are.same({ "success", choice(30) }, events[2])
+	end)
+
+	it("stops a revoked OAuth session without opening a login page or retrying indefinitely", function()
+		main.api.DownloadCharacter = originalDownload
+		local calls = 0
+		launch.DownloadPage = function(_, url, callback)
+			calls = calls + 1
+			if url == "https://www.pathofexile.com/oauth/token" then
+				callback(nil, "Response code: 400")
+			else
+				callback({ header = "HTTP/2 401\r\n" }, "Response code: 401")
+			end
+		end
+		assert.is_true(importTab:ResumeCharacterRefresh(choice()))
+		importTab:UpdateCharacterRefresh()
+		assert.are.equal("auth", importTab.characterRefreshState)
+		assert.are.equal("AUTHENTICATION", importTab.charImportMode)
+		assert.is_nil(importTab.characterRefresh)
+		assert.is_nil(main.api.authToken)
+		assert.are.same({ { "auth", choice() } }, events)
+		now = 300000
+		importTab:UpdateCharacterRefresh()
+		assert.is_false(importTab:ResumeCharacterRefresh(choice()))
+		assert.are.equal(2, calls)
+	end)
+
+	it("never resumes onto a different selection or imports another character with a recycled name", function()
+		assert.is_false(importTab:ResumeCharacterRefresh(choice(10)))
+		local wrong = choice()
+		wrong.id = other.id
+		assert.is_false(importTab:ResumeCharacterRefresh(wrong))
+		assert.are.equal("mismatch", importTab.characterRefreshState)
+		assert.are.equal(0, #requests)
+		assert.is_true(importTab:ResumeCharacterRefresh(choice()))
+		importTab:UpdateCharacterRefresh()
+		local wrongData = snapshot(36)
+		wrongData.id = other.id
+		respond(1, wrongData)
+		assert.is_nil(importTab.characterRefresh)
+		assert.are.equal("mismatch", importTab.characterRefreshState)
+		assert.are_not.equal(36, build.characterLevel)
+		assert.are.equal(0, build.itemsTab.slots["Weapon 1"].selItemId)
+		assert.are.same({ "mismatch", choice() }, events[2])
+	end)
+
+	it("protects the cached identity only on automatic startup and accepts an explicit manual switch", function()
+		local cached = build.cachedCharacterId
+		build.cachedCharacterId = other.id
+		assert.is_false(importTab:ResumeCharacterRefresh(choice()))
+		assert.are.equal("mismatch", importTab.characterRefreshState)
+		assert.are.equal(0, #requests)
+		assert.is_true(importTab:SetCharacterRefresh(30))
+		importTab:UpdateCharacterRefresh()
+		respond(1, snapshot(37))
+		assert.are.equal(37, build.characterLevel)
+		assert.are.same({ "success", choice(30) }, events[3])
+		build.cachedCharacterId = cached
+	end)
+
+	it("recovers automatically after an invalid response to the OAuth renewal in progress at startup", function()
+		freshSelection()
+		main.api.tokenExpiry = os.time() - 10
+		main.api.DownloadCharacter = originalDownload
+		local delayed, calls
+		calls = 0
+		launch.DownloadPage = function(_, url, callback)
+			calls = calls + 1
+			if calls == 1 then
+				delayed = callback
+			elseif url == "https://www.pathofexile.com/oauth/token" then
+				callback({ body = '{"access_token":"renewed","refresh_token":"rotated","expires_in":3600}' })
+			else
+				callback({ header = "HTTP/2 200\r\n", body = dkjson.encode({ character = snapshot(33) }) })
+			end
+		end
+		importTab:RefreshAuthStatus()
+		assert.is_true(importTab:ResumeCharacterRefresh(choice(30)))
+		delayed({ body = "<html>try again later</html>" })
+		assert.are.equal("waiting", importTab.characterRefreshState)
+		assert.are.equal("fixture-refresh", main.api.refreshToken)
+		assert.are.equal(0, #events)
+		now = 29999
+		importTab:UpdateCharacterRefresh()
+		assert.are.equal(1, calls)
+		now = 30000
+		importTab:UpdateCharacterRefresh()
+		assert.are.equal(3, calls)
+		assert.are.equal(33, build.characterLevel)
+		assert.are.equal("ready", importTab.characterRefreshState)
+		assert.are.same({ { "success", choice(30) } }, events)
+	end)
+
+	it("distinguishes an explicit stop from shutdown and ignores their outstanding responses", function()
+		assert.is_true(importTab:SetCharacterRefresh(60))
+		importTab:UpdateCharacterRefresh()
+		assert.is_true(importTab:SetCharacterRefresh(0))
+		respond(1, snapshot(47))
+		assert.are_not.equal(47, build.characterLevel)
+		assert.are.equal("stopped", importTab.characterRefreshState)
+		assert.are.same({ { "start", choice() }, { "stop", choice() } }, events)
+		assert.is_true(importTab:ResumeCharacterRefresh(choice()))
+		importTab:UpdateCharacterRefresh()
+		importTab:StopCharacterRefresh()
+		respond(2, snapshot(42))
+		assert.are_not.equal(42, build.characterLevel)
+		assert.are.equal(2, #events)
+	end)
+
+	it("copies equipment and inventory for manual imports in memory only", function()
+		local data = snapshot(27)
+		data.inventory = { { typeLine = "Backpack fixture", x = 1, y = 0 } }
+		importTab:ImportItemsAndSkills(data)
+		data.inventory[1].x = 4
+		assert.are.equal(1, importTab.manualCharacterSnapshot.inventory[1].x)
+		assert.are.equal("Shortsword", importTab.manualCharacterSnapshot.equipment[1].typeLine)
+		assert.is_nil(build:SaveDB("code"):find("Backpack fixture", 1, true))
 	end)
 end)

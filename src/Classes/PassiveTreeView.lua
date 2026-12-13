@@ -179,7 +179,7 @@ end
 ---@param inputEvents any
 ---@param guide? table Only supplied for the main tree, never for comparisons or previews.
 ---@param mouseBlocked? boolean
-function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlocked)
+function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlocked, readOnly)
 	local spec = build.spec
 	---@type PassiveTree
 	local tree = spec.tree
@@ -199,7 +199,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 					-- Dragging won't actually commence unless the cursor moves far enough
 					self.dragX, self.dragY = cursorX, cursorY
 				end
-			elseif IsKeyDown("ALT") and mOver and not guideOnly then
+			elseif IsKeyDown("ALT") and mOver and not guideOnly and not readOnly then
 				if event.key == "WHEELDOWN" then
 					spec.allocMode = math.max(0, spec.allocMode - 1)
 				elseif event.key == "WHEELUP" then
@@ -275,7 +275,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 	end
 	-- The guide preview accepts panning, zoom and hover. Suppress every
 	-- allocation gesture, including right-click attribute and weapon-set edits.
-	if guideOnly then treeClick, clickAllocMode = nil, nil end
+	if guideOnly or readOnly then treeClick, clickAllocMode = nil, nil end
 
 	-- Clamp zoom offset
 	local clampFactor = self.zoom * 2 / 3
@@ -629,7 +629,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 	main:DrawBackground(viewPort, true)
 
 	-- draw allocMode text
-	self:DrawAllocMode(spec.allocMode, viewPort)
+	if not readOnly then self:DrawAllocMode(spec.allocMode, viewPort) end
 
 	-- TODO: More dynamic
 	local treeCenter = tree:GetAssetByName("BGTree")

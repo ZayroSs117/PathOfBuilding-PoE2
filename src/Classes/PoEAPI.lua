@@ -44,7 +44,17 @@ function PoEAPIClass:ValidateAuth(callback, timeout)
 					callback(false, false, errMsg)
 					return
 				end
-				local responseLua = dkjson.decode(response.body)
+				-- Do not replace either credential until the entire rotation
+				-- succeeded. A truncated proxy response is not a revoked grant.
+				local body = type(response) == "table" and type(response.body) == "string" and response.body or ""
+				local responseLua, offset, decodeError = dkjson.decode(body)
+				if decodeError or body:find("%S", offset) or type(responseLua) ~= "table"
+					or type(responseLua.access_token) ~= "string" or not responseLua.access_token:match("%S")
+					or type(responseLua.refresh_token) ~= "string" or not responseLua.refresh_token:match("%S")
+					or type(responseLua.expires_in) ~= "number" or responseLua.expires_in <= 0 or responseLua.expires_in == math.huge then
+					callback(false, false, "Invalid OAuth token response")
+					return
+				end
 				self.authToken = responseLua.access_token
 				self.refreshToken = responseLua.refresh_token
 				self.tokenExpiry = os.time() + responseLua.expires_in
@@ -148,7 +158,7 @@ function PoEAPIClass:DownloadWithRefresh(endpoint, callback, background, retried
 	local timeout = background and 15 or nil
 	self:ValidateAuth(function(valid, updateSettings, authError)
 		if not valid then
-			if background and authError and authError ~= "Response code: 400" and authError ~= "Response code: 401" then
+			if authError and authError ~= "Response code: 400" and authError ~= "Response code: 401" and authError ~= "Response code: 403" then
 				callback(nil, authError)
 				return
 			end
@@ -215,8 +225,8 @@ end
 ---Fetches character list from PoE's OAuth api
 ---@param realm string Realm to fetch the list from (always poe2)
 ---@param callback DownloadCallback
-function PoEAPIClass:DownloadCharacterList(realm, callback)
-	self:DownloadWithRateLimit("character-list-request-limit-poe2", "/character" .. (realm == "pc" and "" or "/" .. realm), callback)
+function PoEAPIClass:DownloadCharacterList(realm, callback, background)
+	self:DownloadWithRateLimit("character-list-request-limit-poe2", "/character" .. (realm == "pc" and "" or "/" .. realm), callback, background)
 end
 
 

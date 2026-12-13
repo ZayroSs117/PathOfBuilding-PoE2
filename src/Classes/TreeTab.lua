@@ -466,6 +466,40 @@ function TreeTabClass:UpdateGuideBar(viewPort)
 	end
 end
 
+-- The character view reuses the real tree and its guide controls, with
+-- a separate camera and no editing gestures or build-management toolbar.
+function TreeTabClass:DrawHome(view, events)
+	if not self.homeTools then
+		self.homeTools = new("ControlHost"):ControlHost()
+		for key, control in pairs(self.controls) do
+			if key:match("^guide") then self.homeTools.controls[key] = control end
+		end
+		self.homeViewer = new("PassiveTreeView"):PassiveTreeView()
+	end
+	local stage = self.controls.guideStage
+	local wasDropped = stage.dropped
+	self:UpdateGuideBar(view)
+	self.homeTools:ProcessControlsInput(events, view)
+	self:UpdateGuideBar(view)
+	local bar = self.guideBar
+	local viewer = self.homeViewer
+	if self.guideFocus then
+		local node = self.guideFocus
+		if self.build.spec.nodes[node.id] == node then
+			viewer:Focus(node.x, node.y, view, self.build, guideTree.focusZoom(bar.overlay, self.build.spec, node, view))
+		end
+		self.guideFocus = nil
+	elseif bar.overlay and (self.guideFit or self.homeW ~= view.width or self.homeH ~= view.height) then
+		guideTree.fit(viewer, bar, view, self.build)
+		self.guideFit = nil
+	end
+	self.homeW, self.homeH = view.width, view.height
+	viewer:Draw(self.build, view, events, bar.overlay, wasDropped or stage.dropped or bar.shown and bar:IsMouseInBounds(), true)
+	SetDrawLayer(1)
+	if bar.shown then guideTree.drawLegend(bar, viewer.highlightRing) end
+	self.homeTools:DrawControls(view)
+end
+
 function TreeTabClass:Draw(viewPort, inputEvents)
 	self.anchorControls.x = viewPort.x + 4
 	self.anchorControls.y = viewPort.y + viewPort.height - 24

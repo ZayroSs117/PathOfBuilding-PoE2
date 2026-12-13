@@ -91,7 +91,9 @@ function GuideTab:GuideTab(build)
 		controls[name] = control
 		return control
 	end
-	button("character", "Mon perso", function() build.controls.modeImport:Click() end)
+	button("character", "Mon perso", function()
+		if build.home and build.home.active then build.home:Open("sync") else build.controls.modeImport:Click() end
+	end)
 	button("balance", "Mes points", function() passives.openBalance(self) end)
 	button("gems", "Gemmes", function() self.showPath = false end)
 	controls.gems.locked = function() return not self.showPath end
@@ -115,7 +117,7 @@ function GuideTab:GuideTab(build)
 	controls.refresh.tooltipText = "Vérifier les gemmes et les passifs du guide dans le navigateur local."
 	controls.frequency = new("DropDownControl"):DropDownControl(anchor, { 0, 0, 106, 24 }, {
 		{ label = "Manuel", seconds = 0 }, { label = "30 s", seconds = 30 }, { label = "60 s", seconds = 60 },
-	}, function(_, item) self:SetFrequency(item.seconds) end, "Fréquence de vérification du guide Mobalytics pendant cette session.")
+	}, function(_, item) self:SetFrequency(item.seconds, true) end, "Fréquence de vérification du guide Mobalytics.")
 	controls.stage = new("DropDownControl"):DropDownControl(anchor, { 0, 0, 210, 24 }, { }, function()
 		self:InvalidateReport()
 	end, "Automatique suit le niveau du personnage. Sélectionne une étape pour la préparer.")
@@ -148,6 +150,9 @@ function GuideTab:GuideTab(build)
 	button("send", "Envoyer", function() self:Ask(controls.question.buf) end)
 	controls.send.enabled = function() return self.report and not self.thinking and controls.question.buf:match("%S") end
 	controls.gemScroll = new("ScrollBarControl"):ScrollBarControl(anchor, { 0, 0, 14, 200 }, 58, "VERTICAL", true)
+	controls.wornScroll = new("ScrollBarControl"):ScrollBarControl(anchor, { 0, 0, 14, 200 }, 58, "VERTICAL", true)
+	button("worn", "Mes gemmes", function() self.wornOnly = not self.wornOnly end)
+	controls.worn.shown, controls.wornScroll.shown = false, false
 	controls.pathScroll = new("ScrollBarControl"):ScrollBarControl(anchor, { 0, 0, 14, 200 }, 57, "VERTICAL", true)
 	controls.chatScroll = new("ScrollBarControl"):ScrollBarControl(anchor, { 0, 0, 14, 200 }, 54, "VERTICAL", true)
 	for _, control in pairs(controls) do
@@ -202,7 +207,11 @@ end
 function GuideTab:OpenGuideTree(id)
 	if not self:HasTreeOverlay() then return end
 	self.overlayEnabled = true
-	self.build.controls.modeTree:Click()
+	if self.build.home and self.build.home.active then
+		self.build.home:Open("passives")
+	else
+		self.build.controls.modeTree:Click()
+	end
 	if self.build.treeTab.isComparing then
 		main:OpenMessagePopup("Guide", "Decoche Compare dans l'arbre pour afficher le trajet.")
 		return
@@ -284,6 +293,7 @@ function GuideTab:OpenSourcePopup()
 		end
 		self:OpenGuide(url)
 		self:SetGuide(guide)
+		self.desiredInterval = 0
 		self.status = "Gemmes collées • suivi manuel"
 		self.build.modFlag = true
 		main:ClosePopup()
@@ -297,13 +307,17 @@ function GuideTab:OpenSourcePopup()
 		self:OpenGuide(url)
 		self.build.modFlag = true
 		main:ClosePopup()
-		self:SetFrequency(60)
+		self:SetFrequency(60, true)
 	end)
 	controls.cancel = new("ButtonControl"):ButtonControl(nil, { 72, 144, 112, 26 }, "Annuler", function() main:ClosePopup() end)
 	main:OpenPopup(width, 198, "Guide Mobalytics", controls, "save", "url", "cancel")
 end
 
-function GuideTab:SetFrequency(seconds)
+function GuideTab:SetFrequency(seconds, chosen)
+	if chosen then
+		self.desiredInterval = seconds
+		self.trustedURL = self.url
+	end
 	self.autoGuidePending = nil
 	self.interval = seconds
 	self.controls.frequency:SelByValue(seconds, "seconds")
@@ -332,11 +346,11 @@ function GuideTab:Fetch()
 		self.pending = nil
 		if self.interval > 0 and not guide and retry and retry > 0 then
 			self.retryCount = (self.retryCount or 0) + 1
-			if self.retryCount >= 3 then
+			if self.retryCount >= 3 and not self.build.followSession then
 				retry = 0
 				err = "Guide indisponible après trois essais. Réactive le suivi du guide."
 			else
-				retry = math.max(self.interval, retry) * self.retryCount
+				retry = math.max(self.interval, retry) * math.min(5, self.retryCount)
 				err = (err or "Guide indisponible.").." Nouvel essai dans "..retry.." s."
 			end
 		end
@@ -380,10 +394,15 @@ function GuideTab:Update()
 		self.started = true
 		self:OpenGuide(self.url)
 		-- Never automatically open a URL supplied by an imported build.
-		self.autoGuidePending = self.url == source.defaultURL
+		local preferences = self.followPreferences
+		if preferences and preferences.guideURL == self.url then
+			if preferences.stage then self.controls.stage:SelByValue(preferences.stage, "label") end
+			self.desiredInterval = preferences.guideSeconds
+		end
+		self.autoGuidePending = self.url == source.defaultURL or self.url == self.trustedURL
 	end
-	if self.autoGuidePending and refresh and self.build.viewMode == "GUIDE" and not self.pending then
-		self:SetFrequency(60)
+	if self.autoGuidePending and (refresh or self.build.followSession) and self.build.viewMode == "GUIDE" and not self.pending then
+		self:SetFrequency(self.desiredInterval or 60)
 	end
 	if self.pending then
 		self.reader.update()
@@ -398,7 +417,7 @@ function GuideTab:Update()
 	local snapshot = refresh and refresh.snapshot
 	-- A newly selected character may still be waiting for its first API reply.
 	-- Do not present the previous build's route or budget under the new name.
-	if refresh and not snapshot then
+	if refresh and not snapshot and not (self.build.cachedCharacterId and self.build.cachedCharacterId == refresh.id) then
 		if self.report then self:InvalidateReport() end
 		self.controls.balance.label = "Mes points"
 		self.controls.balance.tooltipText = "En attente de l'arbre du personnage."
@@ -543,6 +562,7 @@ function GuideTab:Layout(viewPort)
 	self.x, self.y = viewPort.x, viewPort.y
 	self.width, self.height = viewPort.width, viewPort.height
 	local controls = self.controls
+	controls.worn.shown, controls.wornScroll.shown = false, false
 	local width = self.width - 32
 	local compact = width < 820
 	local narrow = width < 665
@@ -654,8 +674,24 @@ local function iconForRow(icons, row)
 	return gem and gem.grantedEffect and icons:GetSkillAsset(gem.grantedEffect.icon), gem
 end
 
-function GuideTab:DrawGems()
-	local pane = self.gemPane
+local function equippedRows(report)
+	if report.wornRows then return report.wornRows end
+	local rows = { }
+	for _, group in ipairs(report.groups) do
+		local level = group.level and ("Niveau "..group.level.."   ·   ") or ""
+		local sockets = group.slots and (" / "..group.slots) or ""
+		local detail = level..#group.supports..sockets.." soutien"..(#group.supports == 1 and "" or "s")
+		table.insert(rows, { name = group.name, detail = detail })
+		for _, gem in ipairs(group.supports) do
+			table.insert(rows, { name = gem.name, support = true, skill = group.name, detail = group.name })
+		end
+	end
+	report.wornRows = rows
+	return rows
+end
+
+function GuideTab:DrawGems(wornPane)
+	local pane = wornPane or self.gemPane
 	local x, y = self.x + pane.x, self.y + pane.y
 	local width = pane.w
 	local report = self.report
@@ -666,15 +702,22 @@ function GuideTab:DrawGems()
 	end
 	local summary = string.format("%d / %d en place   ·   À ajouter   %d compétence%s  ·  %d soutien%s", report.matched, report.total,
 		report.missingSkills, report.missingSkills == 1 and "" or "s", report.missingSupports, report.missingSupports == 1 and "" or "s")
-	text(x + 16, y + 47, 16, report.matched == report.total and ui.accent or amber, summary, width - 26)
+	if wornPane then
+		summary = report.skillCount.." compétences   ·   "..report.supportCount.." soutiens équipés"
+	end
+	text(x + 16, y + 47, 16, (wornPane or report.matched == report.total) and ui.accent or amber, summary, width - 26)
 	fill(ui.divider, x + 16, y + 73, width - 32, 4)
-	if report.total > 0 then fill(ui.accent, x + 16, y + 73, math.floor((width - 32) * report.matched / report.total), 4) end
+	if not wornPane and report.total > 0 then fill(ui.accent, x + 16, y + 73, math.floor((width - 32) * report.matched / report.total), 4) end
 
 	local rows = { }
-	for _, row in ipairs(report.rows) do
-		if not self.onlyChanges or row.status ~= "matched" then table.insert(rows, row) end
+	if wornPane then
+		rows = equippedRows(report)
+	else
+		for _, row in ipairs(report.rows) do
+			if not self.onlyChanges or row.status ~= "matched" then table.insert(rows, row) end
+		end
 	end
-	local scroll = self.controls.gemScroll
+	local scroll = wornPane and self.controls.wornScroll or self.controls.gemScroll
 	local height = pane.h - 94
 	scroll:SetContentDimension(#rows * 58, height)
 	scroll.shown = scroll.enabled
@@ -682,13 +725,13 @@ function GuideTab:DrawGems()
 	local contentW = width - 20
 	SetViewport(x, y + 88, contentW, height)
 	if #rows == 0 then
-		text(16, 12, 17, ui.accent, report.nextStep, contentW - 20)
+		text(16, 12, 17, ui.accent, wornPane and "Aucune gemme équipée dans cet import." or report.nextStep, contentW - 20)
 	end
 	for index, row in ipairs(rows) do
 		local top = (index - 1) * 58 - scroll.offset
 		if top > height then break end
 		if top > -58 then
-			local over = cursorX >= x and cursorX < x + contentW and cursorY >= y + 88 and cursorY < y + 88 + height
+			local over = not wornPane and cursorX >= x and cursorX < x + contentW and cursorY >= y + 88 and cursorY < y + 88 + height
 				and cursorY >= y + 88 + top and cursorY < y + 88 + top + 58 and not self.controls.stage.dropped and not self.controls.frequency.dropped
 			if over then
 				fill(ui.hover, 6, top, contentW - 6, 56)
@@ -698,7 +741,7 @@ function GuideTab:DrawGems()
 			end
 			local left = row.support and 30 or 14
 			local icon, gem = iconForRow(self.icons, row)
-			local state = statuses[row.status] or statuses.unknown
+			local state = wornPane and { "", ui.muted } or statuses[row.status] or statuses.unknown
 			if icon and icon.found then
 				SetDrawColor(1, 1, 1)
 				DrawImage(icon.handle, left, top + 10, 36, 36, unpack(icon))
@@ -711,11 +754,84 @@ function GuideTab:DrawGems()
 			local statusWidth = DrawStringWidth(15, "VAR BOLD", guideText.plain(state[1]))
 			text(left + 46, top + 7, 18, ui.text, row.name, contentW - left - 62 - statusWidth, not row.support)
 			text(contentW - 6, top + 9, 15, state[2], state[1], nil, true, "RIGHT_X")
-			local detail = row.support and (row.skill.."  ·  "..row.detail) or row.detail
+			local detail = not wornPane and row.support and (row.skill.."  ·  "..row.detail) or row.detail
 			text(left + 46, top + 32, 15, ui.muted, detail, contentW - left - 52)
 		end
 	end
 	SetViewport()
+end
+
+-- A compact list next to the read-only tree, or two gem lists side by side.
+-- Reuse the comparison, icon atlas, scroll and stage selection from the coach.
+function GuideTab:DrawHomePanel(view, events, path)
+	self.x, self.y, self.width, self.height = view.x, view.y, view.width, view.height
+	self.showPath = path
+	local c = self.controls
+	for _, control in pairs(c) do control.shown = false end
+	local w, h = view.width, view.height
+	local split = not path and w >= 870
+	local width = split and math.floor(w * 0.39) or w
+	local right = split and width + 12 or 0
+	local worn = not path and (split or self.wornOnly)
+	local target = not path and (split or not self.wornOnly)
+	local pane = { x = right, y = 0, w = w - right, h = h, shown = true }
+	self.gemPane = pane
+	if path then
+		place(c.balance, w - 147, 11, 132, 26)
+		c.balance.enabled = self.points ~= nil
+		local notes = self.variant and self.variant.alternatePriorities
+		place(c.priority, w - 232, 11, 78, 26, notes and w >= 370 or false)
+		c.priority.label = self.notesFirst and "Note" or "Liste"
+		place(c.pathScroll, w - 14, 88, 13, h - 94)
+	elseif target then
+		place(c.stage, right + 14, 11, math.min(232, pane.w - (split and 135 or 250)), 26)
+		c.stage.enabled = self.guide ~= nil
+		local auto = self.autoVariant and "Auto / "..guideText.plain(self.autoVariant.name) or "Automatique"
+		if c.stage.list[1] and c.stage.list[1].label ~= auto then
+			c.stage.list[1].label = auto
+			c.stage:CheckDroppedWidth(true)
+		end
+		place(c.filter, w - 110, 11, 94, 26)
+		place(c.gemScroll, w - 14, 88, 13, h - 94)
+	end
+	if not path and not split then
+		place(c.worn, w - (target and 228 or 132), 11, 112, 26)
+		c.worn.label = target and "Mes gemmes" or "Guide"
+	end
+	if worn then place(c.wornScroll, width - 14, 88, 13, h - 94) end
+	local mx, my = GetCursorPos()
+	local click
+	if mx >= view.x and mx < view.x + w and my >= view.y and my < view.y + h and not c.stage.dropped then
+		for _, event in ipairs(events) do
+			if event.type == "KeyDown" then
+				if event.key == "WHEELDOWN" or event.key == "WHEELUP" then
+					local scroll = path and c.pathScroll or worn and mx < view.x + width and c.wornScroll or c.gemScroll
+					scroll:Scroll(event.key == "WHEELDOWN" and 1 or -1)
+				elseif event.key == "LEFTBUTTON" and my >= view.y + 88 then click = true end
+			end
+		end
+	end
+	self:ProcessControlsInput(events, view)
+	self.hoveredPassive, self.hoveredRow = nil, nil
+	if path then
+		passives.draw(self, fill, text)
+		text(view.x + 15, view.y + 14, 19, ui.text, "À suivre", w - (c.priority.shown and 252 or 172), true)
+	elseif target then
+		self:DrawGems()
+		if split then text(view.x + right + 256, view.y + 15, 17, ui.text, "Guide", pane.w - 380, true) end
+	end
+	if worn then
+		self:DrawGems({ x = 0, y = 0, w = width, h = h })
+		text(view.x + 16, view.y + 14, 19, ui.text, "Mes gemmes", width - 150, true)
+	end
+	if click and self.hoveredPassive then self:OpenGuideTree(self.hoveredPassive) end
+	if click and self.hoveredRow then
+		local row = self.hoveredRow
+		local lines = wrap(row.action..(row.suggestion and (" "..row.suggestion) or ""), math.min(565, main.screenW - 70))
+		main:OpenMessagePopup(guideText.plain(row.name), guideText.plain(table.concat(lines, "\n")))
+	end
+	SetDrawColor(1, 1, 1)
+	self:DrawControls(view)
 end
 
 function GuideTab:DrawChat()

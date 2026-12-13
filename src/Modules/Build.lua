@@ -14,6 +14,7 @@ local m_floor = math.floor
 local m_abs = math.abs
 local s_format = string.format
 local menu = main.menu
+local follow = LoadModule("Modules/CharacterFollow")
 local function firstToUpper(str)
 	return (str:gsub("^%l", string.upper))
 end
@@ -53,7 +54,19 @@ function buildMode:UpdateMenuLanguage()
 	end
 end
 
-function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink)
+function buildMode:OnCharacterRefreshChanged(event, choice)
+	follow.remember(self, event, choice)
+end
+
+function buildMode:EnterCharacterHome(page)
+	if not self.home then self.home = new("CharacterHome"):CharacterHome(self) end
+	self:SelectControl()
+	self.home:Open(page or "gear")
+end
+
+function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLink, profile)
+	self.home, self.cachedSnapshot, self.cachedCharacterId, self.followSaveError = nil, nil, nil, nil
+	self.followSession = type(profile) == "table" and profile == main.followProfile
 	self.dbFileName = dbFileName
 	self.buildName = buildName
 	self.importLink = importLink
@@ -386,6 +399,11 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 		self.viewMode = "GUIDE"
 	end)
 	self.controls.modeGuide.locked = function() return self.viewMode == "GUIDE" end
+	self.controls.modeHome = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.anchorSideBar, "TOPLEFT" }, { 0, 96, 300, 30 }, "Mon personnage", function()
+		self:EnterCharacterHome()
+	end)
+	self.controls.modeHome.fontSize = 18
+	self.controls.modeHome.tooltipText = "Equipement, passifs, gemmes et suivi du personnage   Ctrl + 0"
 	for _, button in ipairs({
 		self.controls.modeImport, self.controls.modeNotes, self.controls.modeConfig, self.controls.modeTree,
 		self.controls.modeSkills, self.controls.modeItems, self.controls.modeCalcs, self.controls.modeParty,
@@ -395,7 +413,7 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 	end
 	self:UpdateMenuLanguage()
 	-- Skills
-	self.controls.mainSkillLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.anchorSideBar, "TOPLEFT" }, { 2, 102, 300, 16 }, main.ui.muted.."Main skill")
+	self.controls.mainSkillLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.anchorSideBar, "TOPLEFT" }, { 2, 134, 300, 16 }, main.ui.muted.."Main skill")
 	-- CalcsTab rewrites this caption whenever the active weapon set changes.
 	self.controls.mainSkillLabel.Draw = function(control)
 		local x, y = control:GetPos()
@@ -681,6 +699,18 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 
 	self.abortSave = false
 	self:SyncLoadouts()
+	if self.followSession then
+		if buildXML then
+			self.cachedCharacterId = profile.id
+			self:ResetModFlags()
+		end
+		-- The local profile, never a build URL, authorises the reader.
+		self.guideTab.url = profile.guideURL
+		self.guideTab.trustedURL = profile.guideURL
+		self.guideTab.followPreferences = profile
+		self:EnterCharacterHome()
+		if profile.seconds ~= 0 then self.importTab:ResumeCharacterRefresh(profile) end
+	end
 end
 
 function buildMode:SyncLoadouts(skipBuildPlannerSync)
@@ -1176,7 +1206,8 @@ function buildMode:Shutdown()
 	if self.importTab then
 		self.importTab:StopCharacterRefresh()
 	end
-	if launch.devMode and (not main.disableDevAutoSave) and self.targetVersion and not self.abortSave then
+	if launch.devMode and (not main.disableDevAutoSave) and self.targetVersion and not self.abortSave
+		and (not self.followSession or self.dbFileName) then
 		if self.dbFileName then
 			self:SaveDBFile()
 		elseif self.unsaved then
@@ -1358,6 +1389,10 @@ function buildMode:OnFrame(inputEvents)
 		self:CloseBuild()
 	end
 
+	local homeEvents
+	if self.home and self.home.active then
+		homeEvents, inputEvents = inputEvents, { }
+	end
 	for id, event in ipairs(inputEvents) do
 		if event.type == "KeyDown" then
 			if event.key == "MOUSE4" then
@@ -1379,6 +1414,10 @@ function buildMode:OnFrame(inputEvents)
 					else
 						self:CloseBuild()
 					end
+				elseif event.key == "0" then
+					self:EnterCharacterHome()
+					homeEvents = { }
+					inputEvents[id] = nil
 				elseif event.key == "1" then
 					self.viewMode = "TREE"
 				elseif event.key == "2" then
@@ -1441,7 +1480,7 @@ function buildMode:OnFrame(inputEvents)
 			end
 		end
 	end
-	self:ProcessControlsInput(inputEvents, main.viewPort)
+	if not homeEvents then self:ProcessControlsInput(inputEvents, main.viewPort) end
 	self.importTab:UpdateCharacterRefresh()
 	self.guideTab:Update()
 
@@ -1492,7 +1531,9 @@ function buildMode:OnFrame(inputEvents)
 		width = main.screenW - sideBarWidth,
 		height = main.screenH - 32
 	}
-	if self.viewMode == "IMPORT" then
+	if homeEvents then
+		self.home:Draw(main.viewPort, homeEvents)
+	elseif self.viewMode == "IMPORT" then
 		self.importTab:Draw(tabViewPort, inputEvents)
 	elseif self.viewMode == "NOTES" then
 		self.notesTab:Draw(tabViewPort, inputEvents)
@@ -1514,14 +1555,16 @@ function buildMode:OnFrame(inputEvents)
 		self.guideTab:Draw(tabViewPort, inputEvents)
 	end
 
+	follow.update(self)
+	self.unsaved = self.modFlag or self.notesTab.modFlag or self.partyTab.modFlag or self.configTab.modFlag or self.treeTab.modFlag or self.treeTab.searchFlag or self.spec.modFlag or self.skillsTab.modFlag or self.itemsTab.modFlag or self.calcsTab.modFlag
+	if homeEvents then return end
+
 	-- Draw overlay panes on top of all tab content (last = topmost)
 	for _, pane in ipairs(self.overlayPanes) do
 		if pane.isOverlay then
 			pane:DrawOverlay(main.viewPort, inputEvents)
 		end
 	end
-
-	self.unsaved = self.modFlag or self.notesTab.modFlag or self.partyTab.modFlag or self.configTab.modFlag or self.treeTab.modFlag or self.treeTab.searchFlag or self.spec.modFlag or self.skillsTab.modFlag or self.itemsTab.modFlag or self.calcsTab.modFlag
 
 	SetDrawLayer(5)
 

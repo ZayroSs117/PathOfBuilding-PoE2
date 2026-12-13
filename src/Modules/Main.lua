@@ -200,6 +200,7 @@ function main:Init()
 
 	if self.userPath then
 		self:ChangeUserPath(self.userPath, ignoreBuild)
+		LoadModule("Modules/CharacterFollow").startup(self, ignoreBuild)
 	end
 	self:SetInterfaceScale(self.dpiScaleOverridePercent)
 
@@ -441,6 +442,11 @@ function main:Shutdown()
 	self:SaveSettings()
 end
 
+function main:InCharacterHome()
+	local build = self.mode == "BUILD" and self.modes.BUILD
+	return build and build.home and build.home.active
+end
+
 function main:OnFrame()
 	if self.dpiScaleOverridePercent == autoScale then
 		local width, height = GetScreenSize()
@@ -473,7 +479,7 @@ function main:OnFrame()
 	if self.popups[1] then
 		self.popups[1]:ProcessInput(self.inputEvents, self.viewPort)
 		wipeTable(self.inputEvents)
-	else
+	elseif not self:InCharacterHome() then
 		self:ProcessControlsInput(self.inputEvents, self.viewPort)
 	end
 
@@ -494,7 +500,7 @@ function main:OnFrame()
 	end
 
 	-- Run toasts
-	if self.toastMessages[1] then
+	if self.toastMessages[1] and not self:InCharacterHome() then
 		if not self.toastMode then
 			self.toastMode = "SHOWING"
 			self.toastStart = GetTime()
@@ -531,12 +537,14 @@ function main:OnFrame()
 		end
 	end
 
-	-- Draw main controls
-	SetDrawColor(self.ui.divider)
-	DrawImage(nil, 0, self.screenH - 58, 312, 58)
-	SetDrawColor(self.ui.panel)
-	DrawImage(nil, 0, self.screenH - 57, 311, 57)
-	self:DrawControls(self.viewPort)
+	-- The character view has its own full-width navigation.
+	if not self:InCharacterHome() then
+		SetDrawColor(self.ui.divider)
+		DrawImage(nil, 0, self.screenH - 58, 312, 58)
+		SetDrawColor(self.ui.panel)
+		DrawImage(nil, 0, self.screenH - 57, 311, 57)
+		self:DrawControls(self.viewPort)
+	end
 
 	if self.popups[1] then
 		SetDrawLayer(10)
