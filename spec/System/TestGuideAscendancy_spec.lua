@@ -11,6 +11,35 @@ describe("Guide ascendancy", function()
 		guide.duelistOnly = true
 	end)
 
+	it("keeps the allocated set 1 frame distinct from missing nodes even with the guide hidden", function()
+		spec:ImportFromNodeList("Duelist1", nil, nil, 0, { 34463, 50042, 46444 }, { [46444] = 1 }, {}, {}, latestTreeVersion)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		local node, viewer = spec.nodes[46444], build.treeTab.viewer
+		local viewport = { x = 0, y = 0, width = 1280, height = 720 }
+		viewer:Focus(node.x, node.y, viewport, build, 18)
+		local setColor, drawAsset = _G.SetDrawColor, viewer.DrawAsset
+		local current, frame
+		_G.SetDrawColor = function(colour, ...)
+			current = colour
+			return setColor(colour, ...)
+		end
+		viewer.DrawAsset = function(self, image, x, y, ...)
+			if math.abs(x - 640) < 1 and math.abs(y - 360) < 1 then
+				frame = current
+			end
+			return drawAsset(self, image, x, y, ...)
+		end
+		local ok, err = pcall(viewer.Draw, viewer, build, viewport, {}, nil, true)
+		_G.SetDrawColor, viewer.DrawAsset = setColor, nil
+		assert.is_true(ok, err)
+		assert.are.equal(1, node.allocMode)
+		assert.are.equal(colorCodes.WEAPONSET1, frame)
+		assert.are_not.equal(colorCodes.NEGATIVE, frame)
+		assert.are_not.equal(colorCodes.WEAPONSET2, frame)
+		assert.are_not.equal(colorCodes.WEAPONSET3, frame)
+	end)
+
 	it("keeps all six stages connected and separate from the player's actual class", function()
 		local before = spec:EncodeURL("")
 		for i, total in ipairs({ 2, 2, 6, 8, 8, 4 }) do

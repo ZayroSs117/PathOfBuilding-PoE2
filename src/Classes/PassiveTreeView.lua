@@ -392,9 +392,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 				hoverPath[path.root] = true
 			end
 		end
-		hoverDep = { }
-		for _, depNode in pairs(hoverNode.depends) do
-			hoverDep[depNode] = true
+		-- Red dependencies preview a removal, which is not an action in the guide.
+		if not readOnly then
+			hoverDep = { }
+			for _, depNode in pairs(hoverNode.depends) do
+				hoverDep[depNode] = true
+			end
 		end
 	end
 

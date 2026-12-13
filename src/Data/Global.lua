@@ -73,7 +73,8 @@ colorCodes = {
 	MEMORY = "^xBFE2FA",
 	SPIRIT = "^xF5D076",
 }
-colorCodes.WEAPONSET1 = colorCodes.NEGATIVE
+-- Keep the set 1 frame, paths and counter distinct from missing guide nodes.
+colorCodes.WEAPONSET1 = "^x36F4D6"
 colorCodes.WEAPONSET2 = colorCodes.POSITIVE
 -- Light blue
 colorCodes.WEAPONSET3 = "^x40A0FF"
