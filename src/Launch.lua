@@ -256,7 +256,7 @@ end
 function launch:DownloadPage(url, callback, params)
 	params = params or {}
 	local script = [[
-		local url, requestHeader, requestBody, connectionProtocol, proxyURL, noSSL, timeout = ...
+		local url, requestHeader, requestBody, connectionProtocol, proxyURL, noSSL, timeout, loopback = ...
 		local responseHeader = ""
 		local responseBody = ""
 		ConPrintf("Downloading page at: %s", url)
@@ -272,7 +272,7 @@ function launch:DownloadPage(url, callback, params)
 		easy:setopt_url(url)
 		easy:setopt(curl.OPT_USERAGENT, "Path of Building/]]..self.versionNumber..[[")
 		easy:setopt(curl.OPT_ACCEPT_ENCODING, "")
-		easy:setopt(curl.OPT_FOLLOWLOCATION, 1)
+		easy:setopt(curl.OPT_FOLLOWLOCATION, loopback and 0 or 1)
 		if timeout then
 			easy:setopt(curl.OPT_TIMEOUT, timeout)
 		end
@@ -283,7 +283,9 @@ function launch:DownloadPage(url, callback, params)
 		if connectionProtocol then
 			easy:setopt(curl.OPT_IPRESOLVE, connectionProtocol)
 		end
-		if proxyURL then
+		if loopback then
+			easy:setopt(curl.OPT_PROXY, "")
+		elseif proxyURL then
 			easy:setopt(curl.OPT_PROXY, proxyURL)
 		end
 		if noSSL then
@@ -312,7 +314,8 @@ function launch:DownloadPage(url, callback, params)
 		ConPrintf("Download complete. Status: %s", errMsg or "OK")
 		return responseBody, errMsg, responseHeader
 	]]
-	local id = LaunchSubScript(script, "", "ConPrintf", url, params.header, params.body, self.connectionProtocol, self.proxyURL, self.noSSL or false, params.timeout)
+	local loopback = url:match("^http://127%.0%.0%.1:1234/") ~= nil
+	local id = LaunchSubScript(script, "", "ConPrintf", url, params.header, params.body, self.connectionProtocol, self.proxyURL, self.noSSL or false, params.timeout, loopback)
 	if id then
 		self.subScripts[id] = {
 			type = "DOWNLOAD",

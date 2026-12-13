@@ -1,0 +1,649 @@
+-- Compare the current character with a selected leveling guide.
+local source = LoadModule("Modules/GuideSource")
+local coach = LoadModule("Modules/GuideCoach")
+local assistant = LoadModule("Modules/GuideAssistant")
+local guideText = LoadModule("Modules/GuideText")
+local ui = main.ui
+local utf8 = require("lua-utf8")
+local json = require("dkjson")
+local GuideTab = newClass("GuideTab", "ControlHost", "Control")
+
+local amber = "^xFFBF79"
+local statuses = {
+	missing = { "À ajouter", amber }, upgrade = { "À améliorer", amber },
+	matched = { "Équipée", ui.accent }, locked = { "Plus tard", ui.muted },
+	misplaced = { "À déplacer", "^xAFA9FF" }, unknown = { "À vérifier", ui.muted },
+}
+
+local function guideCachePath(url)
+	return main.userPath.."GuideCache/"..common.sha1(url)..".json"
+end
+
+local function cachedGuide(url)
+	local file = io.open(guideCachePath(url), "rb")
+	if not file then return end
+	local guide = json.decode(file:read(1024 * 1024) or "")
+	file:close()
+	if type(guide) ~= "table" or guide.url ~= url or type(guide.variants) ~= "table" or not guide.variants[1] then return end
+	for _, variant in ipairs(guide.variants) do
+		if type(variant) ~= "table" or type(variant.name) ~= "string" or type(variant.skills) ~= "table" then return end
+	end
+	return guide
+end
+
+local function saveGuide(guide)
+	MakeDir(main.userPath.."GuideCache")
+	local file = io.open(guideCachePath(guide.url), "wb")
+	if file then
+		file:write(json.encode(guide))
+		file:close()
+	end
+end
+
+function GuideTab:GuideTab(build)
+	self:ControlHost()
+	self:Control()
+	self.build = build
+	self.reader = source
+	self.url = source.defaultURL
+	self.interval = 0
+	self.history = { }
+	self.icons = new("Tooltip"):Tooltip()
+	local controls = self.controls
+	local anchor = { "TOPLEFT", self, "TOPLEFT" }
+	local function button(name, label, action)
+		local control = new("ButtonControl"):ButtonControl(anchor, { 0, 0, 100, 28 }, label, action)
+		control.fontSize = 16
+		controls[name] = control
+		return control
+	end
+	button("character", "Mon perso", function() build.controls.modeImport:Click() end)
+	controls.character.tooltipText = "Sélectionne ton personnage et active Auto Refresh dans Import/Export Build."
+	button("source", "Guide", function() self:OpenSourcePopup() end)
+	controls.source.tooltipText = "Ouvrir le guide, changer le lien ou importer les gemmes copiées."
+	button("refresh", "Actualiser", function() self:Fetch() end)
+	controls.refresh.enabled = function()
+		return not self.pending and GetTime() >= (self.retryAt or 0)
+	end
+	controls.refresh.tooltipText = "Vérifier les gemmes du guide dans le navigateur local."
+	controls.frequency = new("DropDownControl"):DropDownControl(anchor, { 0, 0, 106, 24 }, {
+		{ label = "Manuel", seconds = 0 }, { label = "30 s", seconds = 30 }, { label = "60 s", seconds = 60 },
+	}, function(_, item) self:SetFrequency(item.seconds) end, "Fréquence de vérification du guide Mobalytics pendant cette session.")
+	controls.stage = new("DropDownControl"):DropDownControl(anchor, { 0, 0, 210, 24 }, { }, function()
+		self:InvalidateReport()
+	end, "Automatique suit le niveau du personnage. Sélectionne une étape pour la préparer.")
+	controls.stage.enableDroppedWidth = true
+	button("filter", "Actions", function()
+		self.onlyChanges = not self.onlyChanges
+		controls.filter.locked = self.onlyChanges
+		controls.gemScroll:SetOffset(0)
+	end)
+	button("switch", "Coach", function()
+		self.showChat = not self.showChat
+	end)
+	button("next", "Suite", function() self:Ask("Quelle est ma prochaine étape ?") end)
+	button("supports", "Soutiens", function() self:Ask("Quels soutiens me manquent ?") end)
+	button("ai", "IA locale", function() self:ToggleAI() end)
+	controls.ai.tooltipText = "Utiliser un modèle déjà chargé dans LM Studio sur ce PC. Les réponses rapides fonctionnent aussi hors ligne."
+	controls.ai.locked = function() return self.model ~= nil end
+	controls.ai.enabled = function() return not self.checkingModel and not self.thinking end
+	controls.question = new("EditControl"):EditControl(anchor, { 0, 0, 245, 26 }, "", nil, "%c", 500)
+	controls.question:SetPlaceholder("Pose ta question...")
+	controls.question.changeFunc = function(value)
+		local plain = guideText.plain(value)
+		if value ~= plain then
+			local caret = #guideText.plain(value:sub(1, controls.question.caret - 1)) + 1
+			controls.question.buf = plain
+			controls.question.caret = caret
+		end
+	end
+	controls.question.enterFunc = function(text) self:Ask(text) end
+	button("send", "Envoyer", function() self:Ask(controls.question.buf) end)
+	controls.send.enabled = function() return not self.thinking and controls.question.buf:match("%S") end
+	controls.gemScroll = new("ScrollBarControl"):ScrollBarControl(anchor, { 0, 0, 14, 200 }, 58, "VERTICAL", true)
+	controls.chatScroll = new("ScrollBarControl"):ScrollBarControl(anchor, { 0, 0, 14, 200 }, 54, "VERTICAL", true)
+	for _, control in pairs(controls) do
+		if type(control.tooltipText) == "string" then control.tooltipText = guideText.plain(control.tooltipText) end
+	end
+	return self
+end
+
+function GuideTab:Load(xml)
+	self.url = source.normaliseURL(xml.attrib.url or "") or source.defaultURL
+end
+
+function GuideTab:Save(xml)
+	xml.attrib = { url = self.url ~= source.defaultURL and self.url or nil }
+end
+
+function GuideTab:Shutdown()
+	self.closed = true
+	if self.started then self.reader.stop() end
+end
+
+function GuideTab:InvalidateReport()
+	self.report = nil
+	self.controls.gemScroll:SetOffset(0)
+end
+
+function GuideTab:SetGuide(guide)
+	local stage = self.controls.stage
+	local previous = stage:GetSelValue()
+	self.guide = guide
+	local entries = { { label = "Automatique" } }
+	for i, variant in ipairs(guide and guide.variants or { }) do
+		table.insert(entries, { label = guideText.plain(variant.name), index = i })
+	end
+	stage.selIndex = 1
+	stage:SetList(entries)
+	if previous and previous.index then stage:SelByValue(previous.label, "label") end
+	self:InvalidateReport()
+end
+
+function GuideTab:OpenGuide(url)
+	self:SetFrequency(0)
+	self.url = url
+	self.history = { }
+	self.controls.stage.selIndex = 1
+	self.retryAt = nil
+	self.status = nil
+	self:SetGuide(cachedGuide(url) or (url == source.defaultURL and source.builtin() or nil))
+end
+
+function GuideTab:OpenSourcePopup()
+	local controls = { }
+	local width = math.min(620, main.screenW - 40)
+	controls.url = new("EditControl"):EditControl(nil, { 0, 29, width - 46, 26 }, self.url, nil, "%c", 2048)
+	controls.error = new("LabelControl"):LabelControl(nil, { 0, 66, 0, 16 }, "")
+	controls.guide = new("ButtonControl"):ButtonControl(nil, { -143, 96, 142, 24 }, "Ouvrir le site", function()
+		OpenURL(self.url)
+	end)
+	controls.default = new("ButtonControl"):ButtonControl(nil, { 0, 96, 120, 24 }, "Ronarray", function()
+		controls.url:SetText(source.defaultURL)
+	end)
+	controls.paste = new("ButtonControl"):ButtonControl(nil, { 143, 96, 148, 24 }, "Coller les gemmes", function()
+		local url = source.normaliseURL(controls.url.buf)
+		if not url then
+			controls.error.label = amber.."Lien de guide Mobalytics invalide."
+			return
+		end
+		local guide, err = source.parse(Paste() or "", url, self.variant and self.variant.name)
+		if not guide then
+			controls.error.label = amber..guideText.plain(err or "Copie la section des gemmes du guide.")
+			return
+		end
+		self:OpenGuide(url)
+		self:SetGuide(guide)
+		self.status = "Gemmes collées • suivi manuel"
+		self.build.modFlag = true
+		main:ClosePopup()
+	end)
+	controls.save = new("ButtonControl"):ButtonControl(nil, { -69, 144, 130, 26 }, "Suivre ce lien", function()
+		local url = source.normaliseURL(controls.url.buf)
+		if not url then
+			controls.error.label = amber.."Colle un lien https://mobalytics.gg/poe-2/builds/..."
+			return
+		end
+		self:OpenGuide(url)
+		self.build.modFlag = true
+		main:ClosePopup()
+		self:SetFrequency(60)
+	end)
+	controls.cancel = new("ButtonControl"):ButtonControl(nil, { 72, 144, 112, 26 }, "Annuler", function() main:ClosePopup() end)
+	main:OpenPopup(width, 198, "Guide Mobalytics", controls, "save", "url", "cancel")
+end
+
+function GuideTab:SetFrequency(seconds)
+	self.autoGuidePending = nil
+	self.interval = seconds
+	self.controls.frequency:SelByValue(seconds, "seconds")
+	if seconds == 0 then
+		self.pending = nil
+		self.nextAt = nil
+		self.retryCount = 0
+		self.reader.stop()
+	elseif not self.pending then
+		self:Fetch()
+	end
+end
+
+function GuideTab:Fetch()
+	if self.pending or self.closed then return end
+	local now = GetTime()
+	if self.retryAt and now < self.retryAt then
+		self.nextAt = self.retryAt
+		return
+	end
+	local request = { }
+	self.pending = request
+	self.status = nil
+	self.reader.fetch(self.url, function(guide, err, retry)
+		if self.closed or self.pending ~= request then return end
+		self.pending = nil
+		if self.interval > 0 and not guide and retry and retry > 0 then
+			self.retryCount = (self.retryCount or 0) + 1
+			if self.retryCount >= 3 then
+				retry = 0
+				err = "Guide indisponible après trois essais. Réactive le suivi du guide."
+			else
+				retry = math.max(self.interval, retry) * self.retryCount
+				err = (err or "Guide indisponible.").." Nouvel essai dans "..retry.." s."
+			end
+		end
+		local delay = math.max(self.interval, retry or 0)
+		self.retryAt = GetTime() + math.max(5, retry or 0) * 1000
+		if guide then
+			self.retryCount = 0
+			guide.url = self.url
+			guide.checkedAt = os.time()
+			local changed = not self.guide or not (tableDeepEquals(self.guide.variants, guide.variants)
+				and tableDeepEquals(guide.variants, self.guide.variants))
+			if changed then
+				self:SetGuide(guide)
+				saveGuide(guide)
+			else
+				-- Keep the active comparison and any open chat request valid.
+				guide.variants = self.guide.variants
+				self.guide = guide
+			end
+			self.status = (changed and "Guide actualisé à " or "Guide vérifié à ")..os.date("%H:%M:%S")
+		else
+			self.status = amber..(err or "Guide indisponible")
+		end
+		if self.interval == 0 or retry == 0 and err then
+			self:SetFrequency(0)
+		else
+			self.nextAt = math.max(self.retryAt, now + delay * 1000)
+		end
+	end)
+end
+
+function GuideTab:Update()
+	if self.closed or main.newMode then return end
+	local refresh = self.build.importTab.characterRefresh
+	if not self.started then
+		if self.build.viewMode ~= "GUIDE" then return end
+		self.started = true
+		self:OpenGuide(self.url)
+		-- Never automatically open a URL supplied by an imported build.
+		self.autoGuidePending = self.url == source.defaultURL
+	end
+	if self.autoGuidePending and refresh and self.build.viewMode == "GUIDE" and not self.pending then
+		self:SetFrequency(60)
+	end
+	if self.pending then
+		self.reader.update()
+	elseif self.nextAt and GetTime() >= self.nextAt then
+		self:Fetch()
+	end
+	if self.waitForServer and GetTime() >= self.waitForServer then
+		self.waitForServer = nil
+		self:ConnectModel()
+	end
+	if self.build.viewMode ~= "GUIDE" or not self.guide then return end
+	local snapshot = refresh and refresh.snapshot
+	local level = snapshot and snapshot.level or self.build.characterLevel
+	local manual = self.controls.stage:GetSelValue().index
+	local variant = self.guide.variants[manual] or source.selectVariant(self.guide, level)
+	if self.report and self.revision == self.build.outputRevision and self.snapshot == snapshot
+		and self.variant == variant and self.report.level == level then return end
+	self.variant = variant
+	self.snapshot = snapshot
+	self.revision = self.build.outputRevision
+	self.report = coach.compare(self.build, variant, snapshot)
+end
+
+function GuideTab:Message(text, user)
+	table.insert(self.history, { text = text, user = user })
+	if #self.history > 24 then table.remove(self.history, 1) end
+	self.scrollToEnd = true
+end
+
+function GuideTab:ConnectModel(offerStart)
+	self.checkingModel = true
+	assistant.findModel(function(model, err, offline)
+		if self.closed then return end
+		self.checkingModel = false
+		self.model = model
+		if model then
+			self:Message("IA locale connectée à "..model..".")
+		elseif offline and offerStart then
+			main:OpenConfirmPopup("LM Studio", "Lancer le serveur LM Studio sur ce PC ?", "Lancer", function()
+				if assistant.startServer() then
+					self.checkingModel = true
+					self.waitForServer = GetTime() + 4500
+				else
+					self:Message("Lance LM Studio et son serveur local sur le port 1234, puis réessaie.")
+				end
+			end)
+		else
+			self:Message(err.." Les conseils directs restent disponibles.")
+		end
+	end)
+end
+
+function GuideTab:ToggleAI()
+	if self.model then
+		self.model = nil
+		self:Message("Les réponses utilisent maintenant la comparaison directe.")
+	else
+		self:ConnectModel(true)
+	end
+end
+
+function GuideTab:Ask(question)
+	if self.thinking or not self.report or not question:match("%S") then return end
+	self.controls.question:SetText("")
+	local fallback = coach.answer(self.report, question)
+	local history = copyTable(self.history)
+	self:Message(question, true)
+	if not self.model then
+		self:Message(fallback)
+		return
+	end
+	self.thinking = true
+	local report = self.report
+	assistant.ask(self.model, report, self.variant, history, question, function(answer, err)
+		self.thinking = false
+		if self.closed then return end
+		if report ~= self.report then
+			if self.report and #self.history > 0 then
+				self:Message("Le build a changé. "..coach.answer(self.report, question))
+			end
+			return
+		end
+		if answer then
+			self:Message(answer)
+		else
+			self.model = nil
+			self:Message(err.." "..fallback)
+		end
+	end)
+end
+
+local function fill(colour, x, y, w, h)
+	SetDrawColor(colour)
+	ui.fill(x, y, w, h)
+end
+
+local function text(x, y, size, colour, value, width, bold, align)
+	local font = bold and "VAR BOLD" or "VAR"
+	local label = tostring(value or ""):gsub("%^", "")
+	if width and DrawStringWidth(size, font, guideText.plain(label)) > width then
+		local low, high = 0, utf8.len(label)
+		while low < high do
+			local mid = math.ceil((low + high) / 2)
+			if DrawStringWidth(size, font, guideText.plain(utf8.sub(label, 1, mid)).."...") <= width then
+				low = mid
+			else
+				high = mid - 1
+			end
+		end
+		label = utf8.sub(label, 1, low).."..."
+	end
+	SetDrawColor(colour)
+	guideText.draw(x, y, align or "LEFT", size, font, label)
+end
+
+local function place(control, x, y, w, h, show)
+	control.x, control.y, control.width, control.height = x, y, w, h
+	control.shown = show ~= false
+end
+
+local function wrap(str, width)
+	local lines = { }
+	for paragraph in str:gmatch("[^\n]+") do
+		local line = ""
+		for word in paragraph:gmatch("%S+") do
+			local nextLine = line == "" and word or line.." "..word
+			if line ~= "" and DrawStringWidth(17, "VAR", guideText.plain(nextLine)) > width then
+				table.insert(lines, line)
+				line = word
+			else
+				line = nextLine
+			end
+		end
+		table.insert(lines, line)
+	end
+	return lines
+end
+
+function GuideTab:Layout(viewPort)
+	self.x, self.y = viewPort.x, viewPort.y
+	self.width, self.height = viewPort.width, viewPort.height
+	local controls = self.controls
+	local width = self.width - 32
+	local compact = width < 820
+	local narrow = width < 665
+	local top = narrow and 166 or 124
+	local gems = not compact or not self.showChat
+	local chat = not compact or self.showChat
+	local left = compact and width or math.floor(width * 0.56)
+	local right = compact and 16 or left + 28
+	local chatWidth = width + 16 - right
+	local height = math.max(185, self.height - top - 14)
+	self.gemPane = { x = 16, y = top, w = left, h = height, shown = gems }
+	self.chatPane = { x = right, y = top, w = chatWidth, h = height, shown = chat }
+
+	place(controls.character, width - 102, 14, 118, 28)
+	place(controls.source, 16, 63, 84, 26)
+	local stageWidth = narrow and width - 94 or math.min(width - 290, 252)
+	place(controls.stage, 110, 64, stageWidth, 24)
+	controls.stage.enabled = self.guide ~= nil
+	local checkX, checkY = narrow and 16 or width - 173, narrow and 96 or 63
+	place(controls.refresh, checkX, checkY, 86, 26)
+	place(controls.frequency, checkX + 94, checkY + 1, 95, 24)
+	place(controls.switch, width - 77, narrow and 96 or 14, 93, 26, compact)
+	if compact and not narrow then controls.character.x = width - 205 end
+	controls.switch.label = self.showChat and "Gemmes" or "Coach"
+	place(controls.filter, left - 83, top + 16, 82, 26, gems)
+	place(controls.gemScroll, left + 1, top + 78, 13, height - 84, gems)
+	place(controls.next, right + 14, top + 50, 80, 26, chat)
+	place(controls.supports, right + 102, top + 50, 90, 26, chat)
+	place(controls.ai, right + chatWidth - 109, top + 12, 95, 26, chat)
+	place(controls.chatScroll, right + chatWidth - 15, top + 88, 13, height - 148, chat)
+	place(controls.question, right + 14, top + height - 43, chatWidth - 121, 26, chat)
+	place(controls.send, right + chatWidth - 99, top + height - 44, 85, 28, chat)
+	for _, control in ipairs({ controls.next, controls.supports, controls.question }) do
+		control.enabled = self.report ~= nil and not self.thinking
+	end
+end
+
+function GuideTab:DrawHeader()
+	local x, y = self.x + 16, self.y
+	local width = self.width - 32
+	local refresh = self.build.importTab.characterRefresh
+	local player = refresh and refresh.name or self.build.spec.curClassName or self.build.buildName
+	if guideText.plain(player):find("?", 1, true) then player = self.build.spec.curClassName end
+	self.controls.character.label = refresh and ("Perso / "..refresh.seconds.." s") or "Mon perso"
+	local report = self.report
+	local level = report and report.level or self.build.characterLevel
+	local available = self.controls.character.x - 26
+	text(x, y + 9, 25, ui.text, player.."   ·   Niv. "..level, available, true)
+	local stats = report and string.format("%d compétence%s   ·   %d soutien%s", report.skillCount, report.skillCount > 1 and "s" or "", report.supportCount, report.supportCount > 1 and "s" or "") or "Choisis un guide"
+	if refresh then
+		local checked = refresh.checkedAt and os.date("%H:%M:%S", refresh.checkedAt) or "en attente"
+		stats = stats.."   ·   "..checked
+	else
+		stats = stats.."   ·   Build ouvert"
+	end
+	text(x, y + 38, 16, ui.muted, stats, width)
+	local guide = self.guide
+	if guide then
+		local name = guideText.plain(guide.author or "Mobalytics")
+		self.controls.source.label = name
+		if DrawStringWidth(16, "VAR", name) > 80 then self.controls.source.label = "Guide" end
+		local stage = self.controls.stage
+		if self.variant and not stage:GetSelValue().index then
+			local label = "Auto / "..guideText.plain(self.variant.name)
+			if DrawStringWidth(20, "VAR", label) > stage.width - 30 then label = "Automatique" end
+			if label ~= stage.list[1].label then
+				stage.list[1].label = label
+				stage:CheckDroppedWidth(true)
+			end
+		end
+		local title = guide.title or ""
+		local gap = self.controls.refresh.x - stage.x - stage.width - 26
+		if gap > 90 then text(self.x + stage.x + stage.width + 12, y + 68, 16, ui.muted, title, gap) end
+	else
+		self.controls.source.label = "Guide"
+	end
+	local status = self.status
+	if self.pending then
+		status = "Vérification du guide Mobalytics…"
+	elseif not status and guide then
+		if guide.checkedAt then
+			status = "Dernière lecture du guide le "..os.date("%d/%m à %H:%M", guide.checkedAt)
+		else
+			status = "Guide intégré"..(guide.updated and " • "..guide.updated or "")
+		end
+	end
+	local colour = status and status:match("^%^x%x%x%x%x%x%x") or ui.muted
+	local label = (status or "Choisis un guide ou colle les gemmes de ton guide."):gsub("^%^x%x%x%x%x%x%x", "")
+	text(x, y + self.gemPane.y - 27, 15, colour, label, width)
+end
+
+local function iconForRow(icons, row)
+	local baseName = row.name:lower()..(row.support and " support" or "")
+	local gem = data.gems[data.gemForBaseName[baseName]]
+	return gem and gem.grantedEffect and icons:GetSkillAsset(gem.grantedEffect.icon)
+end
+
+function GuideTab:DrawGems()
+	local pane = self.gemPane
+	local x, y = self.x + pane.x, self.y + pane.y
+	local width = pane.w
+	local report = self.report
+	fill(ui.panel, x, y, width, pane.h)
+	if not report then
+		text(x + 16, y + 18, 19, ui.muted, "En attente des gemmes du guide", width - 32)
+		return
+	end
+	text(x + 16, y + 12, 20, ui.text, "Gemmes   "..report.matched.." / "..report.total, width - 133, true)
+	local summary = string.format("À ajouter   %d compétences  ·  %d soutiens", report.missingSkills, report.missingSupports)
+	text(x + 16, y + 39, 16, amber, summary, width - 26)
+	fill(ui.divider, x + 16, y + 65, width - 32, 4)
+	if report.total > 0 then fill(ui.accent, x + 16, y + 65, math.floor((width - 32) * report.matched / report.total), 4) end
+
+	local rows = { }
+	for _, row in ipairs(report.rows) do
+		if not self.onlyChanges or row.status ~= "matched" then table.insert(rows, row) end
+	end
+	local scroll = self.controls.gemScroll
+	local height = pane.h - 84
+	scroll:SetContentDimension(#rows * 58, height)
+	scroll.shown = scroll.enabled
+	local cursorX, cursorY = GetCursorPos()
+	local contentW = width - 20
+	SetViewport(x, y + 78, contentW, height)
+	if #rows == 0 then
+		text(16, 12, 17, ui.accent, report.nextStep, contentW - 20)
+	end
+	for index, row in ipairs(rows) do
+		local top = (index - 1) * 58 - scroll.offset
+		if top > height then break end
+		if top > -58 then
+			local over = cursorX >= x and cursorX < x + contentW and cursorY >= y + 78 and cursorY < y + 78 + height
+				and cursorY >= y + 78 + top and cursorY < y + 78 + top + 58 and not self.controls.stage.dropped and not self.controls.frequency.dropped
+			if over then
+				fill(ui.hover, 6, top, contentW - 6, 56)
+				self.hoveredRow = row
+			elseif not row.support then
+				fill(ui.button, 6, top, contentW - 6, 56)
+			end
+			local left = row.support and 30 or 14
+			local icon = iconForRow(self.icons, row)
+			local state = statuses[row.status] or statuses.unknown
+			if icon and icon.found then
+				SetDrawColor(1, 1, 1)
+				DrawImage(icon.handle, left, top + 10, 36, 36, unpack(icon))
+			else
+				fill(ui.field, left, top + 10, 36, 36)
+				text(left + 18, top + 17, 18, state[2], row.support and "S" or "A", nil, true, "CENTER_X")
+			end
+			local statusWidth = DrawStringWidth(15, "VAR BOLD", guideText.plain(state[1]))
+			text(left + 46, top + 7, 18, ui.text, row.name, contentW - left - 62 - statusWidth, not row.support)
+			text(contentW - 6, top + 9, 15, state[2], state[1], nil, true, "RIGHT_X")
+			local detail = row.support and (row.skill.."  ·  "..row.detail) or row.detail
+			text(left + 46, top + 32, 15, ui.muted, detail, contentW - left - 52)
+		end
+	end
+	SetViewport()
+end
+
+function GuideTab:DrawChat()
+	local pane = self.chatPane
+	local x, y = self.x + pane.x, self.y + pane.y
+	local width = pane.w
+	fill(ui.panel, x, y, width, pane.h)
+	text(x + 15, y + 14, 20, ui.text, self.model and "Coach IA" or "Coach", width - 130, true)
+	local scroll = self.controls.chatScroll
+	local viewHeight = pane.h - 148
+	local messages = { }
+	local total = 0
+	local function add(label, content, colour, cache)
+		local lines = cache and cache.wrapWidth == width and cache.lines or wrap(content, width - 58)
+		if cache then cache.wrapWidth, cache.lines = width, lines end
+		local height = 41 + #lines * 21
+		table.insert(messages, { top = total, height = height, label = label, lines = lines, colour = colour })
+		total = total + height + 10
+	end
+	if self.report then
+		add("Prochaine étape", self.report.nextStep, amber, self.report)
+	end
+	for _, message in ipairs(self.history) do
+		add(message.user and "Toi" or "Coach", message.text, message.user and ui.muted or ui.accent, message)
+	end
+	if self.thinking or self.checkingModel then add("LM Studio", "En cours…", ui.muted) end
+	scroll:SetContentDimension(total, viewHeight)
+	scroll.shown = scroll.enabled
+	if self.scrollToEnd then
+		scroll:SetOffset(scroll.offsetMax)
+		self.scrollToEnd = false
+	end
+	SetViewport(x, y + 88, width - 18, viewHeight)
+	for _, message in ipairs(messages) do
+		local top = message.top - scroll.offset
+		if top + message.height >= 0 and top < viewHeight then
+			fill(ui.field, 12, top, width - 32, message.height)
+			text(23, top + 8, 15, message.colour, message.label, nil, true)
+			for i, line in ipairs(message.lines) do
+				text(23, top + 29 + (i - 1) * 21, 17, ui.text, line, width - 55)
+			end
+		end
+	end
+	SetViewport()
+end
+
+function GuideTab:Draw(viewPort, inputEvents)
+	self:Layout(viewPort)
+	local cursorX, cursorY = GetCursorPos()
+	local function over(pane)
+		local x, y = cursorX - self.x - pane.x, cursorY - self.y - pane.y
+		return pane.shown and x >= 0 and x < pane.w and y >= 0 and y < pane.h
+	end
+	local clicked
+	for _, event in ipairs(inputEvents) do
+		if event.type == "KeyDown" and not self.controls.stage.dropped and not self.controls.frequency.dropped then
+			if event.key == "WHEELDOWN" or event.key == "WHEELUP" then
+				local scroll = over(self.gemPane) and self.controls.gemScroll or over(self.chatPane) and self.controls.chatScroll
+				if scroll then scroll:Scroll(event.key == "WHEELDOWN" and 1 or -1) end
+			elseif event.key == "LEFTBUTTON" then
+				clicked = true
+			end
+		end
+	end
+	self:ProcessControlsInput(inputEvents, viewPort)
+	fill(ui.background, self.x, self.y, self.width, self.height)
+	self:DrawHeader()
+	self.hoveredRow = nil
+	if self.gemPane.shown then self:DrawGems() end
+	if clicked and self.hoveredRow then
+		local row = self.hoveredRow
+		self:Message(row.action..(row.suggestion and (" "..row.suggestion) or ""))
+		self.showChat = true
+	end
+	if self.chatPane.shown then self:DrawChat() end
+	SetDrawColor(1, 1, 1)
+	self:DrawControls(viewPort)
+end

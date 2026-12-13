@@ -54,10 +54,10 @@ function EditClass:EditControl(anchor, rect, init, prompt, filter, limit, change
 	self.defaultLineHeight = lineHeight
 	self.font = "VAR"
 	self.textCol = "^7"
-	self.inactiveCol = "^8"
-	self.disableCol = "^9"
-	self.selCol = "^0"
-	self.selBGCol = "^xBBBBBB"
+	self.inactiveCol = main.ui.text
+	self.disableCol = main.ui.muted
+	self.selCol = main.ui.field
+	self.selBGCol = main.ui.accent
 	self.blinkStart = GetTime()
 	self.allowZoom = allowZoom
 	local function buttonSize()
@@ -247,29 +247,7 @@ function EditClass:Draw(viewPort, noTooltip)
 	local width, height = self:GetSize()
 	local enabled = self:IsEnabled()
 	local mOver = self:IsMouseOver()
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOver then
-		SetDrawColor(1, 1, 1)
-	elseif self.borderFunc then
-		local r, g, b = self.borderFunc()
-		SetDrawColor(r, g, b)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	DrawImage(nil, x, y, width, height)
-	if not enabled then
-		SetDrawColor(0, 0, 0)
-	elseif self.hasFocus or mOver then
-		if self.lineHeight then
-			SetDrawColor(0.1, 0.1, 0.1)
-		else
-			SetDrawColor(0.15, 0.15, 0.15)
-		end
-	else
-		SetDrawColor(0, 0, 0)
-	end
-	DrawImage(nil, x + 1, y + 1, width - 2, height - 2)
+	main.ui.control(x, y, width, height, enabled, mOver and not self.hasFocus, self.hasFocus and not self.borderFunc, self.borderFunc)
 	local textX = x + 2
 	local textY = y + 2
 	local textHeight = self.lineHeight or (height - 4)

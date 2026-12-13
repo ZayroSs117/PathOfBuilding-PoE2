@@ -7,6 +7,11 @@ local ipairs = ipairs
 local m_min = math.min
 local m_max = math.max
 local m_floor = math.floor
+local rowPadding = 3
+
+local function dropRowHeight(height)
+	return height - 4 + rowPadding * 2
+end
 
 local function drawStrikethrough(label, y, lineHeight)
 	local strWidth = DrawStringWidth(lineHeight, "VAR", label or "")
@@ -40,7 +45,7 @@ function DropDownClass:DropDownControl(anchor, rect, list, selFunc, tooltipText,
 		end,
 		ignoreSearchOrder
 	)
-	self.controls.scrollBar = new("ScrollBarControl"):ScrollBarControl({ "TOPRIGHT", self, "TOPRIGHT" }, { -1, 0, 18, 0 }, (self.height - 4) * 4)
+	self.controls.scrollBar = new("ScrollBarControl"):ScrollBarControl({ "TOPRIGHT", self, "TOPRIGHT" }, { -1, 0, 18, 0 }, dropRowHeight(self.height) * 4)
 	self.controls.scrollBar.height = function()
 		return self.dropHeight + 2
 	end
@@ -177,8 +182,9 @@ end
 function DropDownClass:ScrollSelIntoView()
 	local width, height = self:GetSize()
 	local scrollBar = self.controls.scrollBar
-	scrollBar:SetContentDimension((height - 4) * self:GetDropCount(), self.dropHeight)
-	scrollBar:ScrollIntoView((self:ListIndexToDropIndex(self.selIndex, 1) - 2) * (height - 4), 3 * (height - 4))
+	local rowHeight = dropRowHeight(height)
+	scrollBar:SetContentDimension(rowHeight * self:GetDropCount(), self.dropHeight)
+	scrollBar:ScrollIntoView((self:ListIndexToDropIndex(self.selIndex, 1) - 2) * rowHeight, 3 * rowHeight)
 end
 
 function DropDownClass:IsMouseOver()
@@ -221,26 +227,27 @@ function DropDownClass:Draw(viewPort, noTooltip)
 	local enabled = self:IsEnabled()
 	local scrollBar = self.controls.scrollBar
 	local lineHeight = height - 4
-	self.dropHeight = lineHeight * m_min(#self.list, 20)
+	local rowHeight = dropRowHeight(height)
+	self.dropHeight = rowHeight * m_min(#self.list, 20)
 	scrollBar.y = height + 1
 	if y + height + self.dropHeight + 4 <= viewPort.y + viewPort.height then
 		-- Drop fits below body
 		self.dropUp = false
 	else
-		local linesAbove = m_floor((y - viewPort.y - 4) / lineHeight)
-		local linesBelow = m_floor((viewPort.y + viewPort.height - y - height - 4) / lineHeight)
+		local linesAbove = m_floor((y - viewPort.y - 4) / rowHeight)
+		local linesBelow = m_floor((viewPort.y + viewPort.height - y - height - 4) / rowHeight)
 		if linesAbove > linesBelow then
 			-- There's more room above the body than below
 			self.dropUp = true
 			if y - viewPort.y < self.dropHeight + 4 then
 				-- Still doesn't fit, so clip it
-				self.dropHeight = lineHeight * linesAbove
+				self.dropHeight = rowHeight * linesAbove
 			end
 			scrollBar.y = -self.dropHeight - 3
 		else
 			-- Doesn't fit below body, so clip it
 			self.dropUp = false
-			self.dropHeight = lineHeight * linesBelow
+			self.dropHeight = rowHeight * linesBelow
 		end
 	end
 
@@ -249,47 +256,22 @@ function DropDownClass:Draw(viewPort, noTooltip)
 	end
 
 	-- fit dropHeight to filtered content but keep initial orientation
-	self.dropHeight = m_max(m_min(self.dropHeight, self:GetDropCount() * lineHeight), lineHeight)
+	self.dropHeight = m_max(m_min(self.dropHeight, self:GetDropCount() * rowHeight), rowHeight)
+	scrollBar.y = self.dropUp and -self.dropHeight - 3 or height + 1
 	
 	local mOver, mOverComp = self:IsMouseOver()
 	local dropExtra = self.dropHeight + 4
-	scrollBar:SetContentDimension(lineHeight * self:GetDropCount(), self.dropHeight)
+	scrollBar:SetContentDimension(rowHeight * self:GetDropCount(), self.dropHeight)
 	local dropY = self.dropUp and y - dropExtra or y + height
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOver or self.dropped then
-		SetDrawColor(1, 1, 1)
-	elseif self.borderFunc then
-		local r, g, b = self.borderFunc()
-		SetDrawColor(r, g, b)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	DrawImage(nil, x, y, width, height)
+	local ui = main.ui
+	ui.control(x, y, width, height, enabled, mOver, self.dropped, self.borderFunc)
+	SetDrawColor(not enabled and ui.disabled or (mOver or self.dropped) and ui.accent or ui.muted)
+	main:DrawArrow(x + width - height / 2, y + height / 2, height * 0.45, height * 0.27, self.dropped and "UP" or "DOWN")
 	if self.dropped then
 		SetDrawLayer(nil, 5)
+		SetDrawColor(ui.border)
 		DrawImage(nil, x, dropY, self.droppedWidth, dropExtra)
-		SetDrawLayer(nil, 0)
-	end
-	if not enabled or self.dropped then
-		SetDrawColor(0, 0, 0)
-	elseif mOver then
-		SetDrawColor(0.33, 0.33, 0.33)
-	else
-		SetDrawColor(0, 0, 0)
-	end
-	DrawImage(nil, x + 1, y + 1, width - 2, height - 2)
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOver or self.dropped then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	main:DrawArrow(x + width - height/2, y + height/2, height/2, height/2, "DOWN")
-	if self.dropped then
-		SetDrawLayer(nil, 5)
-		SetDrawColor(0, 0, 0)
+		SetDrawColor(ui.panel)
 		DrawImage(nil, x + 1, dropY + 1, self.droppedWidth - 2, dropExtra - 2)
 		SetDrawLayer(nil, 0)
 	end
@@ -350,7 +332,7 @@ function DropDownClass:Draw(viewPort, noTooltip)
 
 		-- draw tooltip for hovered item
 		local cursorX, cursorY = GetCursorPos()
-		self.hoverSelDrop = mOver and not scrollBar:IsMouseOver() and math.floor((cursorY - dropY + scrollBar.offset) / lineHeight) + 1
+		self.hoverSelDrop = mOverComp == "DROP" and not scrollBar:IsMouseOver() and m_floor((cursorY - dropY - 2 + scrollBar.offset) / rowHeight) + 1
 		self.hoverSel = self:DropIndexToListIndex(self.hoverSelDrop)
 		if self.hoverSel and not self.list[self.hoverSel] then
 			self.hoverSel = nil
@@ -358,8 +340,8 @@ function DropDownClass:Draw(viewPort, noTooltip)
 		if self.hoverSel and not noTooltip then
 			SetDrawLayer(nil, 100)
 			self:DrawTooltip(
-				x, dropY + 2 + (self.hoverSelDrop - 1) * lineHeight - scrollBar.offset,
-				width, lineHeight,
+				x, dropY + 2 + (self.hoverSelDrop - 1) * rowHeight - scrollBar.offset,
+				width, rowHeight,
 				viewPort,
 				"HOVER", self.hoverSel, self.list[self.hoverSel])
 			SetDrawLayer(nil, 5)
@@ -373,17 +355,18 @@ function DropDownClass:Draw(viewPort, noTooltip)
 			-- skip filtered out items if search is active
 			if not self:IsSearchActive() or searchInfo and searchInfo.matches then
 				dropIndex = dropIndex + 1
-				local y = (dropIndex - 1) * lineHeight - scrollBar.offset
+				local y = (dropIndex - 1) * rowHeight - scrollBar.offset
 				-- highlight background if hovered
-				if index == self.hoverSel then
-					SetDrawColor(0.33, 0.33, 0.33)
-					DrawImage(nil, 0, y, width - 4, lineHeight)
+				if index == self.hoverSel or index == self.selIndex then
+					SetDrawColor(index == self.hoverSel and ui.hover or ui.selected)
+					DrawImage(nil, 0, y, width - 4, rowHeight)
 				end
+				y = y + rowPadding
 				-- highlight font color if hovered or selected
 				if index == self.hoverSel or index == self.selIndex then
 					SetDrawColor(1, 1, 1)
 				else
-					SetDrawColor(0.66, 0.66, 0.66)
+					SetDrawColor(ui.muted)
 				end
 				-- draw actual item label with search match highlight if available
 				local label = nil
@@ -482,7 +465,7 @@ function DropDownClass:OnKeyUp(key)
 			local cursorX, cursorY = GetCursorPos()
 			local dropExtra = self.dropHeight + 4
 			local dropY = self.dropUp and y - dropExtra or y + height
-			self:SetSel(math.floor((cursorY - dropY + self.controls.scrollBar.offset) / (height - 4)) + 1)
+			self:SetSel(m_floor((cursorY - dropY - 2 + self.controls.scrollBar.offset) / dropRowHeight(height)) + 1)
 			self.dropped = false
 		end
 	elseif self.controls.scrollBar:IsScrollDownKey(key) then

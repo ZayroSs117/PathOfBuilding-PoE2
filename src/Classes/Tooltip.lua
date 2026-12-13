@@ -118,6 +118,11 @@ end
 ---@class Tooltip
 local TooltipClass = newClass("Tooltip")
 
+-- Share the existing skill atlas with views that draw gem icons.
+function TooltipClass:GetSkillAsset(name)
+	return getSkillAssetByName(name)
+end
+
 function TooltipClass:Tooltip()
 	self.lines = { }
 	self.blocks = { }

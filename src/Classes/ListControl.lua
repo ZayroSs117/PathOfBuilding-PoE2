@@ -191,20 +191,9 @@ function ListClass:Draw(viewPort, noTooltip)
 	if label then
 		DrawString(x + self.labelPositionOffset[1], y - 20 + self.labelPositionOffset[2], "LEFT", 16, self.font, label)
 	end
-	if self.otherDragSource and not self.CanDragToValue then
-		SetDrawColor(0.2, 0.6, 0.2)
-	elseif self.hasFocus then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	DrawImage(nil, x, y, width, height)
-	if self.otherDragSource and not self.CanDragToValue then
-		SetDrawColor(0, 0.05, 0)
-	else
-		SetDrawColor(0, 0, 0)
-	end
-	DrawImage(nil, x + 1, y + 1, width - 2, height - 2)
+	local ui = main.ui
+	local dropTarget = self.otherDragSource and not self.CanDragToValue
+	ui.control(x, y, width, height, true, self.hasFocus, dropTarget)
 	self:DrawControls(viewPort, (noTooltip and not self.forceTooltip) and self)
 
 	SetViewport(x + 2, y + 2,  self.scroll and width - 20 or width, height - 4 - (self.scroll and self.scrollH and 16 or 0))
@@ -243,40 +232,21 @@ function ListClass:Draw(viewPort, noTooltip)
 					ttWidth = m_max(textWidth + 8, relX - colOffset)
 				end
 			end
-			if self.showRowSeparators then
-				if self.hasFocus and value == self.selValue then
-					SetDrawColor(1, 1, 1)
-				elseif value == ttValue then
-					SetDrawColor(0.8, 0.8, 0.8)
-				else
-					SetDrawColor(0.5, 0.5, 0.5)
-				end
+			local selected = value == self.selValue
+			local hovered = value == ttValue
+			if self.showRowSeparators or selected or hovered then
+				local acceptsDrop = self.otherDragSource and self.CanDragToValue and self:CanDragToValue(index, value, self.otherDragSource)
+				local fill = selected and ui.selected or hovered and ui.hover or acceptsDrop and "^x18392C" or index % 2 == 0 and ui.panel or ui.field
+				SetDrawColor(fill)
 				DrawImage(nil, colOffset, lineY, not self.scroll and colWidth - 4 or colWidth, rowHeight)
-				if (value == self.selValue or value == ttValue) then
-					SetDrawColor(0.33, 0.33, 0.33)
-				elseif self.otherDragSource and self.CanDragToValue and self:CanDragToValue(index, value, self.otherDragSource) then
-					SetDrawColor(0, 0.2, 0)
-				elseif index % 2 == 0 then
-					SetDrawColor(0.05, 0.05, 0.05)
-				else
-					SetDrawColor(0, 0, 0)
+				if self.showRowSeparators then
+					SetDrawColor(ui.divider)
+					DrawImage(nil, colOffset, lineY + rowHeight - 1, colWidth, 1)
 				end
-				DrawImage(nil, colOffset, lineY + 1, not self.scroll and colWidth - 4 or colWidth, rowHeight - 2)
-			elseif value == self.selValue or value == ttValue then
-				if self.hasFocus and value == self.selValue then
-					SetDrawColor(1, 1, 1)
-				elseif value == ttValue then
-					SetDrawColor(0.8, 0.8, 0.8)
-				else
-					SetDrawColor(0.5, 0.5, 0.5)
+				if selected and self.hasFocus then
+					SetDrawColor(ui.accent)
+					DrawImage(nil, colOffset, lineY + rowHeight - 1, colWidth, 1)
 				end
-				DrawImage(nil, colOffset, lineY, not self.scroll and colWidth - 4 or colWidth, rowHeight)
-				if self.otherDragSource and self.CanDragToValue and self:CanDragToValue(index, value, self.otherDragSource) then
-					SetDrawColor(0, 0.2, 0)
-				else
-					SetDrawColor(0.15, 0.15, 0.15)
-				end
-				DrawImage(nil, colOffset, lineY + 1, not self.scroll and colWidth - 4 or colWidth, rowHeight - 2)
 			end
 			if not self.SetHighlightColor or not self:SetHighlightColor(index, value) then
 				SetDrawColor(1, 1, 1)
@@ -291,17 +261,8 @@ function ListClass:Draw(viewPort, noTooltip)
 		end
 		if self.colLabels then
 			local mOver = relX >= colOffset and relX <= colOffset + colWidth and relY >= 0 and relY <= 18
-			if mOver and self:GetColumnProperty(column, "sortable") then
-				SetDrawColor(1, 1, 1)
-				DrawImage(nil, colOffset, 1, colWidth, 18)
-				SetDrawColor(0.33, 0.33, 0.33)
-				DrawImage(nil, colOffset + 1, 2, colWidth - 2, 16)
-			else
-				SetDrawColor(0.5, 0.5, 0.5)
-				DrawImage(nil, colOffset, 1, colWidth, 18)
-				SetDrawColor(0.15, 0.15, 0.15)
-				DrawImage(nil, colOffset + 1, 2, colWidth - 2, 16)
-			end
+			SetDrawColor(mOver and self:GetColumnProperty(column, "sortable") and ui.hover or ui.button)
+			DrawImage(nil, colOffset, 1, colWidth, 18)
 			local label = self:GetColumnProperty(column, "label")
 			if label and #label > 0 then
 				SetDrawColor(1, 1, 1)

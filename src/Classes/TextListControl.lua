@@ -32,22 +32,21 @@ function TextListClass:Draw(viewPort)
 	local width, height = self:GetSize()
 	local scrollBar = self.controls.scrollBar
 	local contentHeight = 0
+	local spacing = self.rowSpacing or 0
 	for _, lineInfo in pairs(self.list) do
-		contentHeight = contentHeight + lineInfo.height
+		contentHeight = contentHeight + lineInfo.height + spacing
 	end
 	scrollBar:SetContentDimension(contentHeight, height - 4)
-	SetDrawColor(0.66, 0.66, 0.66)
-	DrawImage(nil, x, y, width, height)
-	SetDrawColor(0.05, 0.05, 0.05)
-	DrawImage(nil, x + 1, y + 1, width - 2, height - 2)
+	main.ui.control(x, y, width, height, true)
 	self:DrawControls(viewPort)
 	SetViewport(x + 2, y + 2, width - 20, height - 4)
 	for colIndex, colInfo in pairs(self.columns) do
-		local lineY = -scrollBar.offset
+		local lineY = -scrollBar.offset + spacing / 2
 		for _, lineInfo in ipairs(self.list) do
 			if lineInfo[colIndex] then
 				local textX = lineInfo.x or colInfo.x
 				local align = lineInfo.align or colInfo.align
+				SetDrawColor(main.ui.text)
 				DrawString(textX, lineY, align, lineInfo.height, lineInfo.font or "VAR", lineInfo[colIndex])
 				if lineInfo.underline and lineInfo.underline[colIndex] then
 					local width = DrawStringWidth(lineInfo.height, "VAR", StripEscapes(lineInfo[colIndex]))
@@ -60,7 +59,7 @@ function TextListClass:Draw(viewPort)
 					DrawImage(nil, textX, lineY + lineInfo.height, width, 1)
 				end
 			end
-			lineY = lineY + lineInfo.height
+			lineY = lineY + lineInfo.height + spacing
 		end
 	end
 	-- determine which line the user is hovering over
@@ -70,11 +69,11 @@ function TextListClass:Draw(viewPort)
 		local rowY = y - scrollBar.offset + 2
 		-- suboptimal. should do binary search if this causes performance problems
 		for _, lineInfo in ipairs(self.list) do
-			if cursorY >= rowY and cursorY < rowY + lineInfo.height then
+			if cursorY >= rowY and cursorY < rowY + lineInfo.height + spacing then
 				self.hoveredLine = { line = lineInfo, x = x, y = rowY, width = width }
 				break
 			end
-			rowY = rowY + lineInfo.height
+			rowY = rowY + lineInfo.height + spacing
 		end
 	end
 	SetViewport()

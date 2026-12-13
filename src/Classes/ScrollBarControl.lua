@@ -151,109 +151,27 @@ function ScrollBarClass:Draw()
 			self.holdPauseTime = GetTime()
 		end
 	end
-	-- Draw up/left button background
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOverComp == "UP" then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	if dir == "HORIZONTAL" then
-		DrawImage(nil, x, y, height, height)
-	else
-		DrawImage(nil, x, y, width, width)
-	end
-	if enabled and mOverComp == "UP" then
-		SetDrawColor(0.33, 0.33, 0.33)
-	else
-		SetDrawColor(0, 0, 0)
-	end
-	if dir == "HORIZONTAL" then
-		DrawImage(nil, x + 1, y + 1, height - 2, height - 2)
-	else
-		DrawImage(nil, x + 1, y + 1, width - 2, width - 2)
-	end
-	-- Draw up/left arrow
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOverComp == "UP" then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	if dir == "HORIZONTAL" then
-		main:DrawArrow(x + height/2, y + height/2, height/2, height/2, "LEFT")
-	else
-		main:DrawArrow(x + width/2, y + width/2, width/2, width/2, "UP")
-	end
-	-- Draw down/right button background
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOverComp == "DOWN" then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	if dir == "HORIZONTAL" then
-		DrawImage(nil, x + width - height, y, height, height)
-	else
-		DrawImage(nil, x, y + height - width, width, width)
-	end
-	if enabled and mOverComp == "DOWN" then
-		SetDrawColor(0.33, 0.33, 0.33)
-	else
-		SetDrawColor(0, 0, 0)
-	end
-	if dir == "HORIZONTAL" then
-		DrawImage(nil, x + width - height + 1, y + 1, height - 2, height - 2)
-	else
-		DrawImage(nil, x + 1, y + height - width + 1, width - 2, width - 2)
-	end
-	-- Draw down/right arrow
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOverComp == "DOWN" then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	if dir == "HORIZONTAL" then
-		main:DrawArrow(x + width - height/2, y + height/2, height/2, height/2, "RIGHT")
-	else
-		main:DrawArrow(x + width/2, y + height - width/2, width/2, width/2, "DOWN")
-	end
-	-- Draw slide background
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif self.dragging or mOverComp == "KNOB" or mOverComp == "SLIDEUP" or mOverComp == "SLIDEDOWN" then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	if dir == "HORIZONTAL" then
-		DrawImage(nil, x + height, y, width - height * 2, height)
-		SetDrawColor(0, 0, 0)
-		DrawImage(nil, x + height, y + 1, width - height * 2, height - 2)
-	else
-		DrawImage(nil, x, y + width, width, height - width * 2)
-		SetDrawColor(0, 0, 0)
-		DrawImage(nil, x + 1, y + width, width - 2, height - width * 2)
-	end
-	-- Draw knob
+	local ui = main.ui
+	local horizontal = dir == "HORIZONTAL"
+	local size = horizontal and height or width
+	SetDrawColor(ui.field)
+	DrawImage(nil, x, y, width, height)
+	local arrowSize = size * 0.4
+	SetDrawColor(not enabled and ui.border or mOverComp == "UP" and ui.accent or ui.muted)
+	main:DrawArrow(x + size / 2, y + size / 2, arrowSize, arrowSize, horizontal and "LEFT" or "UP")
+	SetDrawColor(not enabled and ui.border or mOverComp == "DOWN" and ui.accent or ui.muted)
+	main:DrawArrow(x + width - size / 2, y + height - size / 2, arrowSize, arrowSize, horizontal and "RIGHT" or "DOWN")
 	if enabled then
-		if self.dragging or mOverComp == "KNOB" then
-			SetDrawColor(1, 1, 1)
-		else
-			SetDrawColor(0.5, 0.5, 0.5)
-		end
 		local knobPos = self:GetKnobPosForOffset()
-		if dir == "HORIZONTAL" then
-			DrawImage(nil, x + height + knobPos + 1, y + 2, self.knobDim - 2, height - 4)
+		local inset = m_floor(size / 4)
+		SetDrawColor((self.dragging or mOverComp == "KNOB") and ui.accent or ui.muted)
+		if horizontal then
+			ui.fill(x + height + knobPos + 1, y + inset, self.knobDim - 2, height - 2 * inset)
 		else
-			DrawImage(nil, x + 2, y + width + knobPos + 1, width - 4, self.knobDim - 2)
+			ui.fill(x + inset, y + width + knobPos + 1, width - 2 * inset, self.knobDim - 2)
 		end
 	end
+	SetDrawColor(1, 1, 1)
 end
 
 function ScrollBarClass:OnKeyDown(key)

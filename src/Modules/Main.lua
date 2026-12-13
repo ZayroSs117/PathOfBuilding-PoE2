@@ -48,6 +48,49 @@ local tempTable1 = { }
 local tempTable2 = { }
 
 main = new("ControlHost"):ControlHost()
+main.ui = LoadModule("Modules/Interface")
+
+local scaleSteps = { 100, 110, 125, 150, 175, 200, 225, 250 }
+local autoScale = -1
+
+-- The native renderer scales both drawing and input in the same coordinate system.
+function main:SetInterfaceScale(percent)
+	self.dpiScaleOverridePercent = percent
+	self.scaleWindowWidth, self.scaleWindowHeight = GetScreenSize()
+	if percent == autoScale then
+		SetDPIScaleOverridePercent(0)
+		local systemScale = GetScreenScale and GetScreenScale() or 1
+		local available = m_min(self.scaleWindowWidth / 1450, self.scaleWindowHeight / 785)
+		percent = 0
+		for _, step in ipairs(scaleSteps) do
+			if step > systemScale * 100 and step <= available * 100 then
+				percent = step
+			end
+		end
+	end
+	SetDPIScaleOverridePercent(percent)
+	self.screenW, self.screenH = GetVirtualScreenSize()
+end
+
+local function effectiveScalePercent()
+	return m_floor((GetScreenScale and GetScreenScale() or 1) * 100 + 0.5)
+end
+
+function main:StepInterfaceScale(direction)
+	local current = effectiveScalePercent()
+	local target
+	for _, step in ipairs(scaleSteps) do
+		if direction > 0 and step > current then
+			target = step
+			break
+		elseif direction < 0 and step < current then
+			target = step
+		end
+	end
+	if target then
+		self:SetInterfaceScale(target)
+	end
+end
 
 function main:Init()
 	self:DetectUnicodeSupport()
@@ -105,7 +148,7 @@ function main:Init()
 	self.defaultItemAffixQuality = 0.5
 	self.defaultItemQuality = 20
 	self.showTitlebarName = true
-	self.dpiScaleOverridePercent = GetDPIScaleOverridePercent and GetDPIScaleOverridePercent() or 0
+	self.dpiScaleOverridePercent = autoScale
 	self.showWarnings = true
 	self.slotOnlyTooltips = true
 	self.migrateAugments = true
@@ -146,6 +189,7 @@ function main:Init()
 	if self.userPath then
 		self:ChangeUserPath(self.userPath, ignoreBuild)
 	end
+	self:SetInterfaceScale(self.dpiScaleOverridePercent)
 
 	---@type ItemDBData
 	self.uniqueDB = { list = {}, loading = true }
@@ -242,11 +286,24 @@ function main:Init()
 	self.controls.checkUpdate.enabled = function()
 		return not launch.updateCheckRunning
 	end
-	self.controls.forkLabel = new("LabelControl"):LabelControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 148, -26, 0, 16 }, "")
-	self.controls.forkLabel.label = function()
-		return "^8PoB Community Fork"
-	end
-	self.controls.versionLabel = new("LabelControl"):LabelControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 148, -2, 0, 16 }, "")
+	self.controls.zoomOut = new("ButtonControl"):ButtonControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 152, 0, 26, 22 }, "-", function()
+		self:StepInterfaceScale(-1)
+	end)
+	self.controls.zoomOut.tooltipText = "Decrease interface size"
+	self.controls.zoomOut.enabled = function() return effectiveScalePercent() > scaleSteps[1] end
+	self.controls.zoomReset = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.zoomOut, "RIGHT" }, { 4, 0, 88, 22 }, function()
+		local prefix = self.dpiScaleOverridePercent == autoScale and "Auto " or ""
+		return prefix..effectiveScalePercent().."%"
+	end, function()
+		self:SetInterfaceScale(autoScale)
+	end)
+	self.controls.zoomReset.tooltipText = "Fit the interface to this window"
+	self.controls.zoomIn = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.zoomReset, "RIGHT" }, { 4, 0, 26, 22 }, "+", function()
+		self:StepInterfaceScale(1)
+	end)
+	self.controls.zoomIn.tooltipText = "Increase interface size"
+	self.controls.zoomIn.enabled = function() return effectiveScalePercent() < scaleSteps[#scaleSteps] end
+	self.controls.versionLabel = new("LabelControl"):LabelControl({ "BOTTOMLEFT", self.anchorMain, "BOTTOMLEFT" }, { 152, -28, 0, 16 }, "")
 	self.controls.versionLabel.label = function()
 		return "^8Version: "..launch.versionNumber..(launch.versionBranch == "dev" and " (Dev)" or launch.versionBranch == "beta" and " (Beta)" or "")
 	end
@@ -373,6 +430,12 @@ function main:Shutdown()
 end
 
 function main:OnFrame()
+	if self.dpiScaleOverridePercent == autoScale then
+		local width, height = GetScreenSize()
+		if width > 0 and height > 0 and (width ~= self.scaleWindowWidth or height ~= self.scaleWindowHeight) then
+			self:SetInterfaceScale(autoScale)
+		end
+	end
 	self.screenW, self.screenH = GetVirtualScreenSize()
 
 	if self.screenH > self.screenW then
@@ -446,10 +509,10 @@ function main:OnFrame()
 			end
 		end
 		if self.toastMode then
-			SetDrawColor(0.85, 0.85, 0.85)
+			SetDrawColor(self.ui.divider)
 			DrawImage(nil, 0, self.screenH - self.mainBarHeight, 312, self.mainBarHeight)
-			SetDrawColor(0.1, 0.1, 0.1)
-			DrawImage(nil, 0, self.screenH - self.mainBarHeight + 4, 308, self.mainBarHeight - 4)
+			SetDrawColor(self.ui.panel)
+			DrawImage(nil, 0, self.screenH - self.mainBarHeight + 1, 311, self.mainBarHeight - 1)
 			SetDrawColor(1, 1, 1)
 			DrawString(4, self.screenH - self.mainBarHeight + 8, "LEFT", 20, "VAR", self.toastMessages[1]:gsub("\n.*",""))
 			DrawString(4, self.screenH - self.mainBarHeight + 28, "LEFT", 16, "VAR", self.toastMessages[1]:gsub("^[^\n]*\n?",""))
@@ -457,10 +520,10 @@ function main:OnFrame()
 	end
 
 	-- Draw main controls
-	SetDrawColor(0.85, 0.85, 0.85)
+	SetDrawColor(self.ui.divider)
 	DrawImage(nil, 0, self.screenH - 58, 312, 58)
-	SetDrawColor(0.1, 0.1, 0.1)
-	DrawImage(nil, 0, self.screenH - 54, 308, 54)
+	SetDrawColor(self.ui.panel)
+	DrawImage(nil, 0, self.screenH - 57, 311, 57)
 	self:DrawControls(self.viewPort)
 
 	if self.popups[1] then
@@ -699,8 +762,9 @@ function main:LoadSettings(ignoreBuild)
 					self.disableScrollControlInteraction = node.attrib.disableScrollControlInteraction == "true"
 				end
 				if node.attrib.dpiScaleOverridePercent then
-					self.dpiScaleOverridePercent = tonumber(node.attrib.dpiScaleOverridePercent) or 0
-					SetDPIScaleOverridePercent(self.dpiScaleOverridePercent)
+					local percent = tonumber(node.attrib.dpiScaleOverridePercent) or 0
+					-- Existing installations saved 0 even when scaling had never been configured.
+					self.dpiScaleOverridePercent = percent == 0 and node.attrib.useSystemScale ~= "true" and autoScale or percent
 				end
 			end
 		end
@@ -834,7 +898,8 @@ function main:SaveSettings()
 		showAnimations = tostring(self.showAnimations),
 		showAllItemAffixes = tostring(self.showAllItemAffixes),
 		disableScrollControlInteraction = tostring(self.disableScrollControlInteraction),
-		dpiScaleOverridePercent = tostring(self.dpiScaleOverridePercent)
+		dpiScaleOverridePercent = tostring(m_max(0, self.dpiScaleOverridePercent)),
+		useSystemScale = tostring(self.dpiScaleOverridePercent == 0)
 	} })
 	local res, errMsg = common.xml.SaveXMLFile(setXML, self.userPath.."Settings.xml")
 	if not res then
@@ -988,24 +1053,20 @@ function main:OpenOptionsPopup(savedState)
 	end
 
 	nextRow()
-	controls.dpiScaleOverride = new("DropDownControl"):DropDownControl({ "TOPLEFT", controls.sectionAnchor, "TOPLEFT" }, { currentX + defaultLabelPlacementX, currentY, 150, 18 }, {
-		{ label = "Use system default", percent = 0 },
-		{ label = "100%", percent = 100 },
-		{ label = "125%", percent = 125 },
-		{ label = "150%", percent = 150 },
-		{ label = "175%", percent = 175 },
-		{ label = "200%", percent = 200 },
-		{ label = "225%", percent = 225 },
-		{ label = "250%", percent = 250 },
-	}, function(index, value)
-		self.dpiScaleOverridePercent = value.percent
-		SetDPIScaleOverridePercent(value.percent)
-		self.screenW, self.screenH = GetVirtualScreenSize() -- refresh screen size immediately
+	local scaleOptions = {
+		{ label = "Fit to window", percent = autoScale },
+		{ label = "Windows default", percent = 0 },
+	}
+	for _, step in ipairs(scaleSteps) do
+		t_insert(scaleOptions, { label = step.."%", percent = step })
+	end
+	controls.dpiScaleOverride = new("DropDownControl"):DropDownControl({ "TOPLEFT", controls.sectionAnchor, "TOPLEFT" }, { currentX + defaultLabelPlacementX, currentY, 150, 20 }, scaleOptions, function(index, value)
+		self:SetInterfaceScale(value.percent)
 		self:ClosePopup()
 		self:OpenOptionsPopup(savedState)
 	end)
-	controls.dpiScaleOverrideLabel = new("LabelControl"):LabelControl({ "RIGHT", controls.dpiScaleOverride, "LEFT" }, { defaultLabelSpacingPx, 0, 0, 16 }, "^7UI scaling override:")
-	controls.dpiScaleOverride.tooltipText = "Overrides Windows DPI scaling inside Path of Building.\nChoose a percentage between 100% and 250% or revert to the system default."
+	controls.dpiScaleOverrideLabel = new("LabelControl"):LabelControl({ "RIGHT", controls.dpiScaleOverride, "LEFT" }, { defaultLabelSpacingPx, 0, 0, 16 }, "^7Interface size")
+	controls.dpiScaleOverride.tooltipText = "Use the controls at the bottom left to adjust the interface size. Click the percentage to restore automatic sizing."
 	controls.dpiScaleOverride:SelByValue(self.dpiScaleOverridePercent, "percent")
 
 	nextRow()
@@ -1243,7 +1304,7 @@ function main:OpenOptionsPopup(savedState)
 		if not launch.devMode then
 			main:SetManifestBranch(self.betaTest and "beta" or "master")
 		end
-		SetDPIScaleOverridePercent(self.dpiScaleOverridePercent)
+		self:SetInterfaceScale(self.dpiScaleOverridePercent)
 		main:ClosePopup()
 		main:SaveSettings()
 	end)
@@ -1276,8 +1337,7 @@ function main:OpenOptionsPopup(savedState)
 		self.showAnimations = savedState.showAnimations
 		self.showAllItemAffixes = savedState.showAllItemAffixes
 		self.disableScrollControlInteraction = savedState.disableScrollControlInteraction
-		self.dpiScaleOverridePercent = savedState.dpiScaleOverridePercent
-		SetDPIScaleOverridePercent(self.dpiScaleOverridePercent)
+		self:SetInterfaceScale(savedState.dpiScaleOverridePercent)
 		main:ClosePopup()
 	end)
 
@@ -1509,7 +1569,7 @@ function main:DrawBackground(viewPort, keepLayer)
 	if not keepLayer then
 		SetDrawLayer(nil, -100)
 	end
-	SetDrawColor(8 / 255, 12 / 255, 17 / 255)
+	SetDrawColor(self.ui.background)
 	DrawImage(nil, viewPort.x, viewPort.y, viewPort.width, viewPort.height)
 	SetDrawColor(1, 1, 1, 1)
 	if not keepLayer then

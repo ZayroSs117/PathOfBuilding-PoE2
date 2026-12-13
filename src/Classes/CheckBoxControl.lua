@@ -42,29 +42,8 @@ function CheckBoxClass:Draw(viewPort, noTooltip)
 	local size = self.width
 	local enabled = self:IsEnabled()
 	local mOver = self:IsMouseOver()
-	if not enabled then
-		SetDrawColor(0.33, 0.33, 0.33)
-	elseif mOver then
-		SetDrawColor(1, 1, 1)
-	elseif self.borderFunc then
-		local r, g, b = self.borderFunc()
-		SetDrawColor(r, g, b)
-	elseif self.checkImage and self.state then
-		SetDrawColor(0.75, 0.75, 0.75)
-	else
-		SetDrawColor(0.5, 0.5, 0.5)
-	end
-	DrawImage(nil, x, y, size, size)
-	if not enabled then
-		SetDrawColor(0, 0, 0)
-	elseif self.clicked and mOver then
-		SetDrawColor(0.5, 0.5, 0.5)
-	elseif mOver then
-		SetDrawColor(0.33, 0.33, 0.33)
-	else
-		SetDrawColor(0, 0, 0)
-	end
-	DrawImage(nil, x + 1, y + 1, size - 2, size - 2)
+	local ui = main.ui
+	ui.control(x, y, size, size, enabled, mOver, self.state and not self.borderFunc, self.borderFunc)
 	if self.checkImage then
 		if self.state then
 			if not enabled then
@@ -80,21 +59,11 @@ function CheckBoxClass:Draw(viewPort, noTooltip)
 		DrawImage(self.checkImage.handle, x + 1, y + 1, size - 2, size - 2, unpack(self.checkImage))
 	else
 		if self.state then
-			if not enabled then
-				SetDrawColor(0.33, 0.33, 0.33)
-			elseif mOver then
-				SetDrawColor(1, 1, 1)
-			else
-				SetDrawColor(0.75, 0.75, 0.75)
-			end
+			SetDrawColor(enabled and ui.accent or ui.disabled)
 			main:DrawCheckMark(x + size/2, y + size/2, size * 0.8)
 		end
 	end
-	if enabled then
-		SetDrawColor(1, 1, 1)
-	else
-		SetDrawColor(0.33, 0.33, 0.33)
-	end
+	SetDrawColor(enabled and ui.text or ui.disabled)
 	local label = self:GetProperty("label")
 	if label then
 		if self.labelRight then

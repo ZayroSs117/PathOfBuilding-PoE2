@@ -38,12 +38,13 @@ function ImportTabClass:ImportTab(build)
 
 	self.charImportMode = "AUTHENTICATION"
 	self.charImportStatus = colorCodes.WARNING.."Not authenticated"
-	self.controls.sectionCharImport = new("SectionControl"):SectionControl({ "TOPLEFT", self, "TOPLEFT" }, { 10, 18, 650, 200 }, "Character Import")
-	self.controls.charImportStatusLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 6, 14, 200, 16 }, function()
-		return "^7Character import status: "..(type(self.charImportStatus) == "function" and self.charImportStatus() or self.charImportStatus)
+	self.controls.scrollBar = new("ScrollBarControl"):ScrollBarControl({ "TOPRIGHT", self, "TOPRIGHT" }, { -2, 0, 18, 0 }, 56, "VERTICAL", true)
+	self.controls.sectionCharImport = new("SectionControl"):SectionControl({ "TOPLEFT", self, "TOPLEFT" }, { 18, 24, 680, 300 }, "Character Import")
+	self.controls.charImportStatusLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 16, 23, 0, 16 }, function()
+		return type(self.charImportStatus) == "function" and self.charImportStatus() or self.charImportStatus
 	end)
 
-	self.controls.logoutApiButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.charImportStatusLabel, "TOPRIGHT" }, { 4, 0, 180, 16 }, "^7Logout from Path of Exile API", function()
+	self.controls.logoutApiButton = new("ButtonControl"):ButtonControl({ "TOPRIGHT", self.controls.sectionCharImport, "TOPRIGHT" }, { -16, 19, 88, 23 }, "Sign out", function()
 		self:StopCharacterRefresh()
 		main.lastToken = nil
 		main.api.authToken = nil
@@ -62,11 +63,16 @@ function ImportTabClass:ImportTab(build)
 		return not self.characterRefreshPending
 	end
 
-	self.controls.characterImportAnchor = new("Control"):Control({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 6, 40, 200, 16 })
-	self.controls.sectionCharImport.height = function() return self.charImportMode == "AUTHENTICATION" and 60 or 232 end
+	self.controls.characterImportAnchor = new("Control"):Control({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 16, 57, 200, 16 })
+	self.controls.sectionCharImport.height = function()
+		if self.charImportMode == "SELECTCHAR" or self.charImportMode == "IMPORTING" then
+			return 305
+		end
+		return self.charImportMode == "GETACCOUNTNAME" and 126 or 100
+	end
 
 	-- Stage: Authenticate
-	self.controls.authenticateButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 200, 16 }, "^7Authorize with Path of Exile", function()
+	self.controls.authenticateButton = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 252, 27 }, "Authorize with Path of Exile", function()
 		main.api:FetchAuthToken(function(_, errCode)
 			if main.api.authToken then
 				self.charImportMode = "GETACCOUNTNAME"
@@ -91,32 +97,32 @@ function ImportTabClass:ImportTab(build)
 	end
 
 	-- Stage: fetch characters
-	self.controls.accountNameHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 200, 16 }, "^7To start importing a character, select your character's realm:")
+	self.controls.accountNameHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 0, 16 }, main.ui.muted.."Realm")
 	self.controls.accountNameHeader.shown = function()
 		return self.charImportMode == "GETACCOUNTNAME"
 	end
-	self.controls.accountRealm = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.accountNameHeader, "BOTTOMLEFT" }, { 0, 4, 60, 20 }, realmList)
+	self.controls.accountRealm = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.accountNameHeader, "BOTTOMLEFT" }, { 0, 6, 125, 24 }, realmList)
 	self.controls.accountRealm:SelByValue(main.lastRealm or "PC", "id")
 
-	self.controls.accountNameGo = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.accountNameHeader, "RIGHT" }, { 8, 0, 60, 20 }, "Start", function()
+	self.controls.accountNameGo = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.accountRealm, "RIGHT" }, { 10, 0, 90, 24 }, "Start", function()
 		self:DownloadCharacterList()
 	end)
 
 	-- Stage: select character and import data
-	self.controls.charSelectHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.sectionCharImport, "TOPLEFT" }, { 6, 40, 200, 16 }, "^7Choose character to import data from:")
+	self.controls.charSelectHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.characterImportAnchor, "TOPLEFT" }, { 0, 0, 0, 16 }, main.ui.muted.."Character")
 	self.controls.charSelectHeader.shown = function()
 		return self.charImportMode == "SELECTCHAR" or self.charImportMode == "IMPORTING"
 	end
-	self.controls.charSelectLeagueLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelectHeader, "BOTTOMLEFT" }, { 0, 6, 0, 14 }, "^7League:")
-	self.controls.charSelectLeague = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.charSelectLeagueLabel, "RIGHT" }, { 4, 0, 150, 18 }, nil, function(index, value)
+	self.controls.charSelectLeagueLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelectHeader, "TOPLEFT" }, { 442, 0, 0, 16 }, main.ui.muted.."League")
+	self.controls.charSelectLeague = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.charSelectLeagueLabel, "BOTTOMLEFT" }, { 0, 6, 206, 22 }, nil, function(index, value)
 		self:BuildCharacterList(value.league)
 	end)
-	self.controls.charSelect = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.charSelectHeader, "BOTTOMLEFT" }, { 0, 24, 400, 18 })
+	self.controls.charSelect = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.charSelectHeader, "BOTTOMLEFT" }, { 0, 6, 426, 22 })
 	self.controls.charSelect.enabled = function()
 		return self.charImportMode == "SELECTCHAR"
 	end
-	self.controls.charImportHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelect, "BOTTOMLEFT" }, { 0, 16, 200, 16 }, "^7Import:")
-	self.controls.charImportTree = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.charImportHeader, "RIGHT" }, { 8, 0, 170, 20 }, "Passive Tree and Jewels", function()
+	self.controls.charImportHeader = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelect, "BOTTOMLEFT" }, { 0, 102, 0, 16 }, main.ui.muted.."Manual import")
+	self.controls.charImportTree = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.controls.charImportHeader, "BOTTOMLEFT" }, { 0, 8, 196, 25 }, "Passive Tree and Jewels", function()
 		if self.build.spec:CountAllocNodes() > 0 then
 			main:OpenConfirmPopup("Character Import", "Importing the passive tree will overwrite your current tree.", "Import", function()
 				self:DownloadPassiveTree()
@@ -128,31 +134,37 @@ function ImportTabClass:ImportTab(build)
 	self.controls.charImportTree.enabled = function()
 		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending
 	end
-	self.controls.charImportTreeClearJewels = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportTree, "RIGHT" }, { 90, 0, 18 }, "Delete jewels:", nil, "Delete all existing jewels when importing.", true)
-	self.controls.charImportItems = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.charImportTree, "LEFT" }, { 0, 36, 110, 20 }, "Items and Skills", function()
+	self.controls.charImportTree.fontSize = 16
+	self.controls.charImportTreeClearJewels = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportTree, "RIGHT" }, { 18, 0, 19 }, "Delete jewels", nil, "Delete all existing jewels when importing.", true)
+	self.controls.charImportTreeClearJewels.labelRight = true
+	self.controls.charImportItems = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.charImportTree, "LEFT" }, { 0, 34, 196, 25 }, "Items and Skills", function()
 		self:DownloadItems()
 	end)
 	self.controls.charImportItems.enabled = function()
 		return self.charImportMode == "SELECTCHAR" and not self.characterRefreshPending
 	end
-	self.controls.charImportItemsClearSkills = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 85, 0, 18 }, "Delete skills:", nil, "Delete all existing skills when importing.", true)
-	self.controls.charImportItemsClearItems = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 220, 0, 18 }, "Delete equipment:", nil, "Delete all equipped items when importing.", true)
-	self.controls.charImportItemsIgnoreWeaponSwap = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 380, 0, 18 }, "Ignore weapon swap:", nil, "Ignore items and skills in weapon swap.", false)
+	self.controls.charImportItems.fontSize = 16
+	self.controls.charImportItemsClearSkills = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 18, 0, 19 }, "Delete skills", nil, "Delete all existing skills when importing.", true)
+	self.controls.charImportItemsClearItems = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 139, 0, 19 }, "Delete equipment", nil, "Delete all equipped items when importing.", true)
+	self.controls.charImportItemsIgnoreWeaponSwap = new("CheckBoxControl"):CheckBoxControl({ "LEFT", self.controls.charImportItems, "RIGHT" }, { 296, 0, 19 }, "Ignore weapon swap", nil, "Ignore items and skills in weapon swap.", false)
+	self.controls.charImportItemsClearSkills.labelRight = true
+	self.controls.charImportItemsClearItems.labelRight = true
+	self.controls.charImportItemsIgnoreWeaponSwap.labelRight = true
 
-	self.controls.charRefreshLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charImportItems, "BOTTOMLEFT" }, { 0, 14, 0, 18 }, "^7Auto Refresh")
-	self.controls.charRefreshInterval = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.charRefreshLabel, "RIGHT" }, { 10, 0, 105, 20 }, characterRefreshIntervals, function(_, value)
+	self.controls.charRefreshLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charSelect, "BOTTOMLEFT" }, { 0, 28, 0, 20 }, main.ui.accent.."Auto Refresh")
+	self.controls.charRefreshInterval = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.charRefreshLabel, "RIGHT" }, { 16, 0, 154, 24 }, characterRefreshIntervals, function(_, value)
 		self:SetCharacterRefresh(value.seconds)
 	end, "Keeps the active tree, equipment and skills in sync while this build is open. Use Save As to keep a separate planning build.")
 	self.controls.charRefreshInterval.enabled = function()
 		return self.charImportMode == "SELECTCHAR" and self.controls.charSelect:GetSelValue() ~= nil
 	end
-	self.controls.charRefreshStatus = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charRefreshLabel, "BOTTOMLEFT" }, { 0, 6, 0, 18 }, function()
-		return self.characterRefreshStatus or "^7Updates the active tree, equipment and gems in this build."
+	self.controls.charRefreshStatus = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.charRefreshLabel, "BOTTOMLEFT" }, { 0, 10, 0, 16 }, function()
+		return self.characterRefreshStatus or main.ui.muted.."Updates the active tree, equipment and gems in this build."
 	end)
 
 	-- Build import/export
-	self.controls.sectionBuild = new("SectionControl"):SectionControl({ "TOPLEFT", self.controls.sectionCharImport, "BOTTOMLEFT", true }, { 0, 18, 650, 182 }, "Build Sharing")
-	self.controls.generateCodeLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.sectionBuild, "TOPLEFT" }, { 6, 14, 0, 16 }, "^7Generate a code to share this build with other Path of Building users:")
+	self.controls.sectionBuild = new("SectionControl"):SectionControl({ "TOPLEFT", self.controls.sectionCharImport, "BOTTOMLEFT", true }, { 0, 30, 680, 200 }, "Build Sharing")
+	self.controls.generateCodeLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.sectionBuild, "TOPLEFT" }, { 16, 24, 0, 16 }, main.ui.muted.."Share this build with other PoB users")
 	self.controls.generateCode = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.generateCodeLabel, "RIGHT" }, { 4, 0, 80, 20 }, "Generate", function()
 		self.controls.generateCodeOut:SetText(common.base64.encode(Deflate(self.build:SaveDB("code"))):gsub("+","-"):gsub("/","_"))
 	end)
@@ -380,8 +392,8 @@ function ImportTabClass:ImportTab(build)
 		local spec = self.build.treeTab and self.build.treeTab.specList[self.exportSpecIndex]
 		self.controls.poe2ExportPath:SetText(BuildExportPoE2.BuildPath(buildName, spec and spec.treeVersion, self.controls.poe2ExportPath.buf))
 	end
-	self.controls.sectionPoE2Export = new("SectionControl"):SectionControl({ "TOPLEFT", self.controls.sectionBuild, "BOTTOMLEFT", true }, { 0, 18, 650, 330 }, "Export to in-game build planner")
-	self.controls.poe2ExportDesc = new("LabelControl"):LabelControl({"TOPLEFT",self.controls.sectionPoE2Export,"TOPLEFT"}, {6, 14, 0, 16}, "^7Save this build as a .build file the in-game build planner can load.")
+	self.controls.sectionPoE2Export = new("SectionControl"):SectionControl({ "TOPLEFT", self.controls.sectionBuild, "BOTTOMLEFT", true }, { 0, 30, 680, 354 }, "Export to in-game build planner")
+	self.controls.poe2ExportDesc = new("LabelControl"):LabelControl({"TOPLEFT",self.controls.sectionPoE2Export,"TOPLEFT"}, {16, 24, 0, 16}, "^7Save a .build file for the in-game build planner.")
 	self.controls.poe2ExportDesc2 = new("LabelControl"):LabelControl({ "TOPLEFT", self.controls.poe2ExportDesc, "BOTTOMLEFT" }, { 0, 2, 0, 14 }, "^8Each file holds one passive tree, one skill set and one item set.")
 
 	self.controls.buildPlannerBuildName = new("EditControl"):EditControl({ "TOPLEFT", self.controls.poe2ExportDesc2, "BOTTOMLEFT" }, { 0, 8, 200, 20 }, nil, "Build name", nil, nil, function()
@@ -621,6 +633,21 @@ function ImportTabClass:Draw(viewPort, inputEvents)
 	self.width = viewPort.width
 	self.height = viewPort.height
 
+	local scrollBar = self.controls.scrollBar
+	scrollBar.height = self.height
+	local last = self.controls.sectionPoE2Export
+	local _, bottomY = last:GetPos()
+	local contentHeight = bottomY - self.y - self.controls.sectionCharImport.y + last.height + 24 + 18
+	scrollBar:SetContentDimension(contentHeight, self.height)
+	if scrollBar.enabled and isMouseInRegion(viewPort) and not self.selControl then
+		for id, event in ipairs(inputEvents) do
+			if event.type == "KeyUp" and (event.key == "WHEELDOWN" or event.key == "WHEELUP") then
+				scrollBar:Scroll(event.key == "WHEELDOWN" and 1 or -1)
+				inputEvents[id] = nil
+			end
+		end
+	end
+	self.controls.sectionCharImport.y = 24 - scrollBar.offset
 	self:ProcessControlsInput(inputEvents, viewPort)
 
 	main:DrawBackground(viewPort)
@@ -975,6 +1002,7 @@ function ImportTabClass:ApplyCharacterRefresh(refresh, body, errMsg)
 		charSelect.list[charSelect.selIndex] = characterListEntry(charData, league and league.league, tree)
 	end
 	local status = s_format("Level %d - checked at %s", charData.level, os.date("%H:%M:%S"))
+	refresh.checkedAt = os.time()
 	if refresh.unrecognisedGemCount > 0 then
 		local count = refresh.unrecognisedGemCount
 		status = status..s_format(" (%d unrecognised gem%s)", count, count == 1 and "" or "s")
