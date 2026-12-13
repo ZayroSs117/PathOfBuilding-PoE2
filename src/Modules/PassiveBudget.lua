@@ -63,6 +63,7 @@ function budget.calculate(build, snapshot)
 	local seen = { [0] = { }, { }, { }, { } }
 	local extra, converted = 0, 0
 	local entries, bonusesCounted = { }, { }
+	local unknown = { }
 	local function count(id, node, mode, override)
 		if not id or not node or not seen[mode] then return false end
 		if seen[mode][id] then return true end
@@ -103,7 +104,14 @@ function budget.calculate(build, snapshot)
 				local id = tonumber(value)
 				local override = overrides[tostring(id)] or overrides[id]
 				if override and type(override) ~= "table" then return false end
-				if not count(id, nodes[id], mode, override) then return false end
+				if not id or id < 0 or id % 1 ~= 0 then return false end
+				if not nodes[id] then
+					-- An unknown hash is not proof of a spent point. Still keep
+					-- it in the identity of a manually confirmed in-game balance.
+					unknown[id] = true
+					local choice = override and (override.variantEffectId or override.dn or override.name)
+					table.insert(entries, mode.."/?"..id.."/"..tostring(choice or ""))
+				elseif not count(id, nodes[id], mode, override) then return false end
 			end
 			return true
 		end
@@ -124,6 +132,20 @@ function budget.calculate(build, snapshot)
 	-- increasing the budget. A planned tree cannot prove any quest reward.
 	local weapon = math.max(counts[1], counts[2], counts[3])
 	local spent = counts[0] + weapon
+	if next(unknown) then
+		local result = incomplete(unknownReason)
+		if spent > 0 and level and level >= 1 and level <= 100 and level % 1 == 0 then
+			local n = 0
+			for _ in pairs(unknown) do n = n + 1 end
+			local stats = passives.quest_stats
+			local reward = questPoints(type(stats) == "table" and stats or nil)
+			table.sort(entries)
+			result.signature = table.concat({ "partial", level, reward, snapshot.class or "", table.concat(entries, ",") }, "|")
+			result.short = (n == 1 and "1 identifiant non reconnu" or n.." identifiants non reconnus").." · solde à confirmer"
+			result.explanation = "Import partiel. Les identifiants inconnus ne permettent pas de calculer le solde. Dans Mes points, saisis le nombre de points libres affiché en jeu."
+		end
+		return result
+	end
 	if not level or level < 1 or level > 100 or level % 1 ~= 0 or not snapshot and build.characterLevelAutoMode then
 		local result = incomplete("Le niveau du personnage est inconnu ou estimé par PoB. Importe le personnage pour vérifier le solde.")
 		result.standardSpent = spent

@@ -88,6 +88,31 @@ describe("Guide passives in the PoB 2 tree", function()
 		assert.is_nil(tab:GetTreeOverlay())
 	end)
 
+	it("allows an in-game balance on a partially recognised tree without inventing a total", function()
+		local snapshot = { class = "Duelist", level = 28, skills = { }, passives = { hashes = { tab.route.ids[1], 999999 } } }
+		tab:SetFrequency(0)
+		build.importTab.characterRefresh = { name = "Test", id = "test", snapshot = snapshot, seconds = 60 }
+		tab:Update()
+		assert.is_nil(tab.points.standardSpent)
+		assert.is_nil(tab.points.minAvailable)
+		assert.are.equal(1, tab.route.unknownImported)
+		assert.is_true(panel.setBalance(tab, 2))
+		assert.are.equal(2, tab.route.previewCount)
+		assert.matches("Import partiel", tab.points.display)
+		local updated = copyTable(snapshot)
+		updated.passives.hashes[2] = 999998
+		build.importTab.characterRefresh.snapshot = updated
+		tab:Update()
+		assert.is_nil(tab.confirmedPoints)
+		updated = copyTable(snapshot)
+		updated.class = "Witch"
+		build.importTab.characterRefresh.snapshot = updated
+		tab:Update()
+		assert.is_false(tab:HasTreeOverlay())
+		tab.controls.path:Click()
+		tab:Draw({ x = 312, y = 32, width = 1150, height = 750 }, { })
+	end)
+
 	it("renders paths and switches panels on small screens", function()
 		tab.controls.path:Click()
 		for _, size in ipairs({ {1110, 770}, {870, 580}, {580, 510} }) do

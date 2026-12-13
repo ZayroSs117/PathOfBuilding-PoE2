@@ -7,14 +7,27 @@ Dans **Options → Menu language / Langue**, choisis **Français** pour les menu
 3. Ouvre **Guide & coach** avec **Ctrl + 8**. Garde **Auto** pour suivre ton niveau ou choisis une étape pour préparer la suite. Le bouton **Ronarray** permet de remplacer le lien du guide.
 4. Quand le suivi du personnage est actif, ouvrir **Guide & coach** lance aussi la lecture de Ronarray toutes les **60 s**. En haut à droite, choisis **30 s**, **60 s** ou **Manuel** pour régler le guide indépendamment du personnage. La fenêtre réduite du lecteur doit rester ouverte. Les deux suivis continuent sur les autres onglets du même build et sont à réactiver à la prochaine session.
 
-## Voir les prochains points de passif
+## Suivre le trajet de Ronarray
 
-1. Dans **Guide & coach**, clique sur **Passifs**, à droite de **Gemmes**. La fraction indique combien de passifs principaux de l'étape sont déjà pris. Le nombre de points investis dans ton personnage peut être différent.
-2. Clique sur **Mes points** ou sur le solde en haut à droite, près de **Mon perso**. Si le jeu indique deux points disponibles, entre **2** puis confirme. Cette saisie reste en mémoire pour ce personnage, ce niveau et cet arbre. **Recalculer** l'efface.
-3. Clique sur **Voir l'arbre** pour centrer le prochain point, ou sur une ligne pour voir un passif précis. Les anneaux turquoise indiquent les acquis, les anneaux corail les passifs manquants de l'étape. Les prochains points sont numérotés en or, jusqu'à cinq à la fois. À faible zoom, survole un anneau pour voir son rang. **Masquer** enlève cette superposition. Elle ne dépense aucun point.
-4. Les groupes « Points 1 à 5 » partent de ta position actuelle. Ce sont les prochains points à placer dans l'ordre suggéré. Le coach suit les priorités numérotées de Ronarray et relie les objectifs par des chemins du guide. Il recalcule les étapes quand ton arbre change. Pour les niveaux 1 à 23, la note écrite de Ronarray donne un autre ordre. Clique sur **Liste** pour utiliser la **Note** et revenir ensuite à la liste.
+1. Ouvre **Arbre** avec **Ctrl + 1** sur le Duelliste. En haut, à côté de **Ronarray**, clique sur **Voir le trajet**. Le bouton **Aide** résume les couleurs et les commandes.
+2. Ouvre le menu **Auto** de cette barre. Les étapes de campagne sont **1–23**, **23–46** et **46–65**. Au niveau 28, Auto sélectionne **23–46**. Tu peux examiner une autre étape, puis choisir à nouveau **Auto**. Le même choix s'applique aux gemmes et aux passifs du coach. Le menu **Default** en bas sert à changer d'arbre PoB.
+3. Clique sur **Guide seul** pour isoler en or les passifs et les chemins du guide. Déplace la vue en maintenant le clic gauche. Utilise la molette pour zoomer et survole un passif pour lire son nom. Les clics sur les passifs ne changent rien dans cet aperçu.
+4. Clique sur **Avec mon perso**. Les traits et anneaux turquoise signalent les passifs communs. Un chemin rouge mène à un passif encore à prendre. Les repères dorés donnent l'ordre suggéré. Le compteur « acquis » concerne toute l'étape. Les passifs que tu as investis ailleurs restent hors de ce compteur.
+5. Clique sur **Prochain point** pour zoomer sur le premier choix conseillé. **Vue globale** cadre l'étape entière. **Masquer** enlève les couleurs. Ces commandes ne modifient aucune allocation. En mode comparaison, cliquer sur un passif peut modifier ton build local. Seul le jeu dépense tes points en jeu.
 
-L'[API de Path of Exile](https://www.pathofexile.com/developer/docs/reference) fournit les allocations et certaines récompenses. Elle ne donne pas le solde exact. **2+ libres** signifie « au moins deux ». **Solde à confirmer** signifie que PoB n'a pas assez d'informations pour garantir un point disponible. Les ensembles d'armes se partagent les points de spécialisation. Le trajet guidé couvre l'arbre principal et laisse de côté l'ascendance et les branches spécifiques aux ensembles.
+## Si tu as deux points à dépenser
+
+1. Ouvre **Guide & coach** avec **Ctrl + 8**, puis **Passifs**. Clique en haut à droite sur **Mes points** ou sur le solde affiché. Si tu vois deux points libres dans le jeu, entre **2** et clique sur **Confirmer**. **Recalculer** efface cette saisie. Elle est aussi invalidée quand le personnage, le niveau ou l'arbre change.
+2. Suis les lignes **1** puis **2**. Clique sur une ligne pour centrer ce passif dans l'arbre. **Voir l'arbre** montre l'étape entière. Le coach affiche jusqu'à cinq repères à la fois. À faible zoom, seul le premier numéro reste toujours visible. Survole un anneau ou zoome pour lire les autres.
+3. Le coach relie les priorités du guide depuis ton arbre actuel. L'ordre entre deux objectifs est une suggestion. Pour les niveaux 1 à 23, la note écrite de Ronarray donne un autre ordre. Le bouton **Liste** permet de passer à **Note** puis de revenir à la liste.
+
+L'[API de Path of Exile](https://www.pathofexile.com/developer/docs/reference) fournit les allocations et certaines récompenses. Elle ne donne pas le solde exact. **2+ libres** signifie « au moins deux ». Un **import partiel** peut contenir des identifiants absents de l'arbre PoB. Dans ce cas, le coach compare les passifs reconnus et te laisse préciser le solde en jeu sans l'estimer. Une allocation propre à un ensemble d'armes compte comme acquise pour cet ensemble. Elle ne sert pas de départ au trajet sur l'arbre commun. L'ascendance est exclue.
+
+## Si les couleurs semblent incorrectes
+
+- **Tout est rouge.** Clique sur **Vue globale** et vérifie le palier. Si le compteur reste à zéro, vérifie le personnage avec **Ctrl + I**. En import manuel, choisis **Arbre passif et joyaux** (*Passive Tree and Jewels*). **Objets et gemmes** seul ne charge pas les passifs.
+- **Tout est doré.** Passe de **Guide seul** à **Avec mon perso**. En l'absence de point commun, PoB ouvre par défaut l'aperçu du guide.
+- **La barre est absente.** Décoche **Compare** en bas de l'arbre. Vérifie que le personnage est un Duelliste. Dans **Guide & coach → Passifs**, regarde si le premier import est encore en cours ou si PoB signale une incompatibilité. Clique sur **Voir l'arbre** dès que le trajet est disponible.
 
 Les indications de l'arbre proviennent de l'export public du guide. Si les panneaux restent inchangés, le lecteur peut réutiliser cet export pendant cinq minutes. En cas d'échec, il indique quand il utilise l'arbre intégré ou celui du cache. Les choix d'attribut ne figurent pas dans l'export. Le coach peut signaler les prérequis manquants calculés par PoB pour le build actif.
 

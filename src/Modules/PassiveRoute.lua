@@ -19,30 +19,75 @@ local function allowed(spec, node, taken, blocked)
 	return true
 end
 
-local function allocations(spec, snapshot)
-	local taken, blocked = { }, { }
+-- Character.class can be the base class, an ascendancy or its internal ID.
+-- Match the base class using the same tables as PassiveSpec:ImportFromNodeList.
+local function sameClass(spec, name)
+	if not name or name == spec.curClassName or name == spec.curAscendClassName then return true end
+	local tree = spec.tree
+	if not tree then return false end
+	local ascendancy = tree.ascendNameMap[name] or tree.internalAscendNameMap[name]
+	local classId = tree.classNameMap[name] or ascendancy and ascendancy.classId
+	return classId ~= nil and classId == spec.curClassId
+end
+
+local function allocations(spec, snapshot, plan)
+	local taken, sets, owned, unknown = { }, { }, { }, { }
 	local start = spec.curClass and spec.curClass.startNodeId
 	if start then taken[start] = true end
-	local passives = snapshot and snapshot.passives
-	if passives and passives.hashes then
-		for _, value in ipairs(passives.hashes) do
-			local id = tonumber(value)
-			if regular(spec.nodes[id]) then taken[id] = true end
-		end
-		for _, ids in pairs(passives.specialisations or { }) do
-			for _, value in ipairs(ids) do
-				local id = tonumber(value)
-				if id then taken[id], blocked[id] = nil, true end
+	local function record(id, node, set)
+		if not node then
+			if not unknown[id] then
+				unknown[id] = true
+				plan.unknownImported = plan.unknownImported + 1
 			end
+			return
+		end
+		if not regular(node) then return end
+		if not owned[id] then
+			owned[id] = true
+			plan.allocatedCount = plan.allocatedCount + 1
+		end
+		if set and set > 0 then
+			-- A specialised allocation takes precedence over a repeated base
+			-- hash. It is owned, but cannot anchor a path on the common tree.
+			taken[id] = nil
+			local list = sets[id] or { }
+			if list[#list] ~= set then list[#list + 1] = set end
+			sets[id] = list
+		else
+			taken[id] = true
+		end
+	end
+	if snapshot then
+		local passives = snapshot.passives
+		if type(passives) ~= "table" or type(passives.hashes) ~= "table" then return end
+		local function read(ids, set)
+			if type(ids) ~= "table" then return false end
+			for index, value in pairs(ids) do
+				local id = tonumber(value)
+				if type(index) ~= "number" or not id then return false end
+				-- Some class-specific nodes have a separate effect ID. Prefer
+				-- the tree hash and resolve only the active class's aliases.
+				local node = spec.nodes[id] or spec.switchableNodes and spec.switchableNodes[id]
+				record(node and node.id or id, node, set)
+			end
+			return true
+		end
+		local specialisations = passives.specialisations or { }
+		if not read(passives.hashes) or type(specialisations) ~= "table" then return end
+		for key in pairs(specialisations) do
+			if not tostring(key):match("^set[123]$") then return end
+		end
+		for set = 1, 3 do
+			local ids = specialisations["set"..set]
+			if ids ~= nil and not read(ids, set) then return end
 		end
 	else
 		for id, node in pairs(spec.allocNodes) do
-			if regular(node) then
-				if (node.allocMode or 0) > 0 then blocked[id] = true else taken[id] = true end
-			end
+			record(id, node, node.allocMode)
 		end
 	end
-	return taken, blocked
+	return taken, sets
 end
 
 -- A multi-source breadth-first search finds connected branches, regardless
@@ -130,14 +175,28 @@ function route.calculate(build, guide, variant, snapshot, useNotes)
 	local spec = build.spec
 	local plan = {
 		missing = { }, matched = { }, ids = { }, order = { }, sections = { },
-		total = 0, count = 0, skipped = 0, specialised = 0, label = "Guide",
+		total = 0, count = 0, skipped = 0, specialised = 0, weaponSets = { },
+		allocatedCount = 0, unknownImported = 0, priorityCount = 0, label = "Guide",
 	}
 	if not variant or not guide or not spec then return plan end
 	if guide.duelistOnly and spec.curClassName ~= "Duelist" then
 		plan.reason = "Cette étape est prévue pour un Duelist."
 		return plan
 	end
-	local taken, blocked = allocations(spec, snapshot)
+	if snapshot and not sameClass(spec, snapshot.class) then
+		plan.reason = "La classe du personnage importé ne correspond pas à l’arbre ouvert."
+		return plan
+	end
+	local version = variant.treeVersion or guide.treeVersion or latestTreeVersion
+	if spec.treeVersion and (spec.treeVersion ~= version or snapshot and spec.treeVersion ~= latestTreeVersion) then
+		plan.reason = "Les versions de l’arbre diffèrent. Vérifie la version dans PoB et réimporte le personnage."
+		return plan
+	end
+	local taken, blocked = allocations(spec, snapshot, plan)
+	if not taken or (plan.unknownImported > 0 and plan.allocatedCount == 0) then
+		plan.reason = "Impossible de lire les passifs du personnage. Réimporte son arbre dans PoB."
+		return plan
+	end
 	local targets = { }
 	for _, id in ipairs(variant.passives or { }) do
 		local node = spec.nodes[id]
@@ -146,12 +205,15 @@ function route.calculate(build, guide, variant, snapshot, useNotes)
 		elseif regular(node) and not targets[id] then
 			targets[id] = true
 			plan.total = plan.total + 1
-			if taken[id] then
+			if taken[id] or blocked[id] then
 				plan.matched[id] = true
 				plan.count = plan.count + 1
+				if blocked[id] then
+					plan.weaponSets[id] = blocked[id]
+					plan.specialised = plan.specialised + 1
+				end
 			else
 				plan.missing[id] = true
-				if blocked[id] then plan.specialised = plan.specialised + 1 end
 			end
 		end
 	end
@@ -184,6 +246,8 @@ function route.calculate(build, guide, variant, snapshot, useNotes)
 		if section.target ~= spec.nodes[plan.nextId].name then
 			plan.nextStep = plan.nextStep.." Continue vers "..section.target.."."
 		end
+	elseif plan.count == plan.total and plan.specialised > 0 then
+		plan.nextStep = "Tous les passifs reconnus sont pris, certains uniquement sur des ensembles d’armes."
 	elseif plan.count == plan.total then
 		plan.nextStep = "Tous les passifs principaux reconnus de cette étape sont pris."
 	else

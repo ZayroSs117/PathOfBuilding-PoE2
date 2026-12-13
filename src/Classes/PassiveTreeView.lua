@@ -20,6 +20,7 @@ local clickAllocModes = { LEFT = 1, RIGHT = 2, MIDDLE = 3 }
 
 local gemTooltip = LoadModule("Classes/GemTooltip")
 local guideTree = LoadModule("Classes/GuideTreeOverlay")
+local guideLinks = LoadModule("Classes/GuideTreeLinks")
 local JEWEL_RADIUS_TINT_NEUTRAL = { 1, 1, 1, 0.7 }
 local JEWEL_RADIUS_TINT_PRIMARY_ONLY = { 1, 0, 0, 0.7 }
 local JEWEL_RADIUS_TINT_COMPARE_ONLY = { 0, 1, 0, 0.7 }
@@ -182,6 +183,8 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 	local spec = build.spec
 	---@type PassiveTree
 	local tree = spec.tree
+	if self.compareSpec then guide = nil end
+	local guideOnly = guide and guide.guideOnly
 
 	local cursorX, cursorY = GetCursorPos()
 	local mOver = not mouseBlocked and cursorX >= viewPort.x and cursorX < viewPort.x + viewPort.width and cursorY >= viewPort.y and cursorY < viewPort.y + viewPort.height
@@ -196,7 +199,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 					-- Dragging won't actually commence unless the cursor moves far enough
 					self.dragX, self.dragY = cursorX, cursorY
 				end
-			elseif IsKeyDown("ALT") and mOver then
+			elseif IsKeyDown("ALT") and mOver and not guideOnly then
 				if event.key == "WHEELDOWN" then
 					spec.allocMode = math.max(0, spec.allocMode - 1)
 				elseif event.key == "WHEELUP" then
@@ -270,6 +273,9 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 			treeClick = nil
 		end
 	end
+	-- The guide preview accepts panning, zoom and hover. Suppress every
+	-- allocation gesture, including right-click attribute and weapon-set edits.
+	if guideOnly then treeClick, clickAllocMode = nil, nil end
 
 	-- Clamp zoom offset
 	local clampFactor = self.zoom * 2 / 3
@@ -290,7 +296,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 			(y - offsetY) / scale
 	end
 
-	if IsKeyDown("SHIFT") and not IsKeyDown("CTRL") then
+	if not guideOnly and IsKeyDown("SHIFT") and not IsKeyDown("CTRL") then
 		-- Enable path tracing mode
 		self.traceMode = true
 		self.tracePath = self.tracePath or { }
@@ -371,7 +377,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 		for _, pathNode in pairs(self.tracePath) do
 			hoverPath[pathNode] = true
 		end
-	elseif hoverNode and hoverNode.path then
+	elseif not guideOnly and hoverNode and hoverNode.path then
 		-- Use the node's own path and dependence list
 		hoverPath = { }
 		if #hoverNode.intuitiveLeapLikesAffecting == 0 then
@@ -716,6 +722,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 		return hoverPath and hoverPath[node] and (self.traceMode or hoverNode and not hoverNode.alloc) and not node.alloc and spec.allocMode > 0 and not node.ascendancyName and node.type ~= "Keystone" and node.type ~= "Socket" and not node.containJewelSocket
 	end
 	local function getState(n1, n2)
+		if guideOnly and not n1.ascendancyName then return "Normal" end
 		-- Determine the connector state
 		local state = "Normal"
 		local mode1, mode2 = n1.allocMode or 0, n2.allocMode or 0
@@ -842,6 +849,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 			end
 		end
 	end
+	if guide then guideLinks.draw(self, build, guide, treeToScreen, scale) end
 	-- Draw connectors for compare-only subgraphs (cluster jewels only in compare build)
 	if self.compareSpec then
 		for subGraphId, subGraph in pairs(self.compareSpec.subGraphs) do
@@ -957,8 +965,12 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 
 		local base, overlay, effect
 		local isAlloc = node.alloc or build.calcsTab.mainEnv.grantedPassives[nodeId] or (compareNode and compareNode.alloc)
+		-- Show only the guide's regular passives as active in the preview.
+		-- This is local display state; the real spec still drives tooltips.
+		local previewNode = guideOnly and not node.ascendancyName and node.type ~= "ClassStart"
+		if previewNode then isAlloc = guide.missing[nodeId] or guide.matched[nodeId] end
 		local allocMode = nodeWillAllocateWithAllocMode(node) and spec.allocMode or node.allocMode
-		local allocModeColor = not self.showHeatMap and not launch.devModeAlt and not compareNode and allocMode and allocMode > 0 and not nodeWillChangeAllocMode(node)
+		local allocModeColor = not previewNode and not self.showHeatMap and not launch.devModeAlt and not compareNode and allocMode and allocMode > 0 and not nodeWillChangeAllocMode(node)
 		SetDrawLayer(nil, 25)
 		if node.type == "ClassStart" then
 			overlay = nil
@@ -1075,7 +1087,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 				effect.height = node.targetSize["effect"].height
 			end
 			SetDrawLayer(nil, 15)
-			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node))  then
+			if isAlloc or (self.tracePath and isValueInArray(self.tracePath, node)) or (not guideOnly and hoverNode and hoverNode.path and isValueInArray(hoverNode.path, node)) then
 				SetDrawColor(1, 1, 1)
 			else
 				SetDrawColor(1,1,1, 0.15)
@@ -1105,7 +1117,7 @@ function PassiveTreeViewClass:Draw(build, viewPort, inputEvents, guide, mouseBlo
 
 				local shouldFadeOut = not self.showHeatMap
 					and not launch.devModeAlt
-					and not node.alloc
+					and (previewNode and not isAlloc or not previewNode and not node.alloc)
 					and not (node.name == hoverNode?.name)
 				if shouldFadeOut then
 					SetDrawColor(halfGray)

@@ -31,7 +31,8 @@ local function updateBalance(tab)
 	local info = tab.points
 	local value = tab.confirmedPoints and tab.confirmedPoints.value
 	info.declared = value
-	info.display = value and (info.standardSpent.." investi"..(info.standardSpent == 1 and "" or "s").." · "..numberLabel(value).." en jeu") or info.short
+	local spent = info.standardSpent and (info.standardSpent.." investi"..(info.standardSpent == 1 and "" or "s")) or "Import partiel"
+	info.display = value and (spent.." · "..numberLabel(value).." en jeu") or info.short
 	local available = value or info.minAvailable
 	tab.route.previewCount = value == 0 and 0 or math.min(5, available and available > 0 and available or 5)
 	tab.route.balance = value

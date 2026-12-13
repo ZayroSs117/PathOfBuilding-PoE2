@@ -182,11 +182,21 @@ function GuideTab:HasTreeOverlay()
 end
 
 function GuideTab:GetTreeOverlay()
-	if self.overlayEnabled and self:HasTreeOverlay() then return self.route end
+	if self.overlayEnabled and self:HasTreeOverlay() then
+		self.route.guideOnly = self.guideOnly == true or (self.guideOnly == nil and self.route.count == 0)
+		return self.route
+	end
+end
+
+function GuideTab:ShowTreeMode(guideOnly)
+	self.guideOnly = guideOnly
+	self.overlayEnabled = self:HasTreeOverlay()
+	if self.overlayEnabled then self.build.treeTab:FitGuide() end
 end
 
 function GuideTab:ToggleTreeOverlay()
 	self.overlayEnabled = self:HasTreeOverlay() and not self.overlayEnabled
+	if self.overlayEnabled then self.build.treeTab:FitGuide() end
 end
 
 function GuideTab:OpenGuideTree(id)
@@ -197,8 +207,19 @@ function GuideTab:OpenGuideTree(id)
 		main:OpenMessagePopup("Guide", "Decoche Compare dans l'arbre pour afficher le trajet.")
 		return
 	end
-	local target = id or self.route.nextId
-	if target and self.build.treeTab.FocusGuideNode then self.build.treeTab:FocusGuideNode(target) end
+	if id then
+		self.guideOnly = false
+		self.build.treeTab:FocusGuideNode(id)
+	else
+		self.build.treeTab:FitGuide()
+	end
+end
+
+local function stageOrder(variant)
+	if variant.minLevel then return variant.minLevel end
+	if variant.name:lower() == "early endgame" then return 101 end
+	if variant.name:lower() == "endgame" then return 102 end
+	return 103
 end
 
 function GuideTab:SetGuide(guide)
@@ -207,10 +228,16 @@ function GuideTab:SetGuide(guide)
 	self.guide = guide
 	if guide then guide.duelistOnly = guide.url == source.defaultURL end
 	if not guide then self.variant = nil end
-	local entries = { { label = "Automatique" } }
+	local entries = { }
 	for i, variant in ipairs(guide and guide.variants or { }) do
-		table.insert(entries, { label = guideText.plain(variant.name), index = i })
+		table.insert(entries, { label = guideText.plain(variant.name), index = i, order = stageOrder(variant) })
 	end
+	-- The live guide can put Endgame first. Keep its original variant indices.
+	table.sort(entries, function(a, b)
+		if a.order == b.order then return a.index < b.index end
+		return a.order < b.order
+	end)
+	table.insert(entries, 1, { label = "Automatique" })
 	stage.selIndex = 1
 	stage:SetList(entries)
 	if previous and previous.index then stage:SelByValue(previous.label, "label") end
@@ -220,6 +247,7 @@ end
 function GuideTab:OpenGuide(url)
 	self:SetFrequency(0)
 	self.overlayEnabled = false
+	self.guideOnly = nil
 	self.url = url
 	self.history = { }
 	self.notesFirst = false
@@ -346,7 +374,9 @@ function GuideTab:Update()
 	if self.closed or main.newMode then return end
 	local refresh = self.build.importTab.characterRefresh
 	if not self.started then
-		if self.build.viewMode ~= "GUIDE" then return end
+		-- The tree can show the cached guide without starting the browser reader.
+		if self.build.viewMode ~= "GUIDE" and not (self.build.viewMode == "TREE"
+			and self.build.spec.curClassName == "Duelist" and not self.route) then return end
 		self.started = true
 		self:OpenGuide(self.url)
 		-- Never automatically open a URL supplied by an imported build.
@@ -376,7 +406,8 @@ function GuideTab:Update()
 	end
 	local level = snapshot and snapshot.level or self.build.characterLevel
 	local manual = self.controls.stage:GetSelValue().index
-	local variant = self.guide.variants[manual] or source.selectVariant(self.guide, level)
+	self.autoVariant = source.selectVariant(self.guide, level)
+	local variant = self.guide.variants[manual] or self.autoVariant
 	if self.report and self.revision == self.build.outputRevision and self.snapshot == snapshot and self.currentSpec == self.build.spec
 		and self.refreshIdentity == (refresh and refresh.id)
 		and self.variant == variant and self.report.level == level then return end

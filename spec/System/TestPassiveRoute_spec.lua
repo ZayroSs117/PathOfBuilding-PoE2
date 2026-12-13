@@ -60,8 +60,11 @@ describe("Passive guide routing", function()
 		assert.are.same({ 9, 10, 13, 14 }, plan.ids)
 		assert.is_nil(plan.missing[1])
 		assert.is_nil(plan.missing[11])
-		assert.are.equal(4, plan.unreachable)
+		assert.are.equal(3, plan.unreachable)
 		assert.are.equal(1, plan.specialised)
+		assert.is_true(plan.matched[2])
+		assert.is_nil(plan.missing[2])
+		assert.are.same({ 1 }, plan.weaponSets[2])
 		assert.are.equal(1, plan.skipped)
 	end)
 
@@ -70,10 +73,99 @@ describe("Passive guide routing", function()
 		local plan = route.calculate(fake, guide, stage, { passives = { hashes = { 2, 3 }, specialisations = { set1 = { 4 } } } })
 		assert.is_true(plan.matched[2])
 		assert.is_true(plan.missing[9])
-		assert.are.equal(2, plan.count)
+		assert.is_true(plan.matched[4])
+		assert.is_nil(plan.missing[4])
+		assert.are.same({ 1 }, plan.weaponSets[4])
+		assert.are.equal(3, plan.count)
+		assert.are.equal(3, plan.allocatedCount)
 		assert.are.equal(9, plan.nextId)
 		assert.is_nil(plan.order[4])
 		assert.is_nil(plan.order[8])
+	end)
+
+	it("matches a specialised node once across all three sets without routing through it", function()
+		local snapshot = { passives = {
+			hashes = { "2", 3, 3 },
+			specialisations = { set3 = { 3, 3 }, set1 = { "3", 9 }, set2 = { 3 } },
+		} }
+		local plan = route.calculate(fake, guide, stage, snapshot)
+		assert.are.same({ 1, 2, 3 }, plan.weaponSets[3])
+		assert.are.same({ 1 }, plan.weaponSets[9])
+		assert.is_true(plan.matched[2])
+		assert.is_nil(plan.weaponSets[2])
+		assert.is_nil(plan.missing[3])
+		assert.is_nil(plan.missing[9])
+		assert.are.equal(2, plan.specialised)
+		assert.are.equal(3, plan.count)
+		assert.are.equal(3, plan.allocatedCount)
+		assert.are.equal(6, plan.unreachable)
+		assert.are.same({ }, plan.ids)
+	end)
+
+	it("accepts a tree consisting entirely of specialised nodes and excludes unrelated passives from progress", function()
+		stage.passives = { 2, 3, 4 }
+		local plan = route.calculate(fake, guide, stage, { passives = {
+			hashes = { }, specialisations = { set2 = { 2, 3, 4, 9 }, set3 = { 11 } },
+		} })
+		assert.are.equal(3, plan.specialised)
+		assert.are.equal(3, plan.count)
+		assert.are.equal(4, plan.allocatedCount)
+		assert.are.equal(0, plan.unreachable)
+		assert.is_nil(plan.matched[9])
+		assert.is_nil(plan.weaponSets[9])
+		assert.is_nil(plan.nextId)
+		assert.matches("ensembles", plan.nextStep)
+	end)
+
+	it("does not paint an unreadable import or a different class or tree version as missing", function()
+		spec.allocNodes[2] = spec.nodes[2]
+		for _, snapshot in ipairs({
+			{ }, { passives = { } }, { passives = { hashes = "unavailable" } },
+			{ passives = { hashes = { 1, 99999 } } },
+			{ passives = { hashes = { 2 }, specialisations = { set1 = 3 } } },
+			{ passives = { hashes = { 2 }, specialisations = { set4 = { 3 } } } },
+			{ class = "Witch", passives = { hashes = { 2 } } },
+		}) do
+			local plan = route.calculate(fake, guide, stage, snapshot)
+			assert.are.equal(0, plan.total)
+			assert.are.same({ }, plan.missing)
+			assert.is_truthy(plan.reason)
+		end
+		local partial = route.calculate(fake, guide, stage, { passives = { hashes = { 2, 99999 } } })
+		assert.are.equal(1, partial.unknownImported)
+		assert.is_true(partial.matched[2])
+		local unrelated = route.calculate(fake, guide, stage, { passives = { hashes = { 13 } } })
+		assert.are.equal(1, unrelated.allocatedCount)
+		assert.are.equal(0, unrelated.count)
+		spec.treeVersion = "0_5"
+		assert.are.equal(0, route.calculate(fake, guide, stage).total)
+		spec.treeVersion = latestTreeVersion
+		guide.duelistOnly = true
+		spec.curClassName = "Witch"
+		assert.are.equal(0, route.calculate(fake, guide, stage).total)
+	end)
+
+	it("recognises the native Duelist import, display and internal ascendancy names and active switchable aliases", function()
+		newBuild()
+		local current = build.spec
+		local actual = LoadModule("Modules/GuideSource").builtin()
+		actual.duelistOnly = true
+		local target = actual.variants[2]
+		current:ImportFromNodeList("Duelist1", nil, nil, 0, { 59915, 2455 }, { [2455] = 2 }, { }, { }, latestTreeVersion)
+		local localPlan = route.calculate(build, actual, target)
+		assert.is_true(localPlan.matched[59915])
+		assert.are.same({ 2 }, localPlan.weaponSets[2455])
+		for _, name in ipairs({ "Duelist", "Master at Arms", "Duelist1" }) do
+			local plan = route.calculate(build, actual, target, {
+				class = name, passives = { hashes = { 64678 }, specialisations = { set2 = { 59974 } } },
+			})
+			assert.are.equal(0, plan.unknownImported)
+			assert.are.equal(2, plan.count)
+			assert.is_true(plan.matched[59915])
+			assert.is_true(plan.matched[2455])
+			assert.are.same({ 2 }, plan.weaponSets[2455])
+			assert.is_nil(plan.order[2455])
+		end
 	end)
 
 	it("keeps unavailable and completed stages distinct", function()
